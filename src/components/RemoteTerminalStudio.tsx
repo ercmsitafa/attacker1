@@ -729,7 +729,24 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
       </div>
 
       {studioMode === 'device-bridge' ? (
-        <DeviceBridgeStudio onLaunchLocalPairView={onLaunchLocalPairView} />
+        <DeviceBridgeStudio
+          onLaunchLocalPairView={onLaunchLocalPairView}
+          onPracticeHardwareRange={(targetHostId, initialCmd) => {
+            setActiveHostId(targetHostId);
+            setStudioMode('remote');
+            if (initialCmd) {
+              setCmdInput(initialCmd);
+            }
+            setLines((prev) => [
+              ...prev,
+              {
+                id: `hw-${Date.now()}`,
+                type: 'system',
+                text: `Switched from Hardware Bus Studio -> ${targetHostId} for hardware/firmware attack & defense lab.`,
+              },
+            ]);
+          }}
+        />
       ) : studioMode === 'remote' ? (
         <div className="space-y-6">
           {/* Host Selector Grid */}

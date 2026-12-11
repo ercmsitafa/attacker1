@@ -47,7 +47,15 @@ interface PairedDeviceRecord {
 interface BridgeCommandRecord {
   id: string;
   targetDeviceId: string;
-  action: 'ping-latency' | 'sensor-snapshot' | 'identify-flash' | 'crypto-benchmark' | 'port-summary';
+  action:
+    | 'ping-latency'
+    | 'sensor-snapshot'
+    | 'identify-flash'
+    | 'crypto-benchmark'
+    | 'port-summary'
+    | 'webrtc-leak-audit'
+    | 'aead-hardware-bench'
+    | 'sensor-privacy-audit';
   issuedAtMs: number;
   status: 'pending' | 'completed';
   result?: string;
@@ -816,6 +824,9 @@ async function startServer() {
       'identify-flash',
       'crypto-benchmark',
       'port-summary',
+      'webrtc-leak-audit',
+      'aead-hardware-bench',
+      'sensor-privacy-audit',
     ];
     if (!allowedActions.includes(actionRaw as BridgeCommandRecord['action'])) {
       res.status(400).json({ error: 'Unsupported diagnostic command.' });

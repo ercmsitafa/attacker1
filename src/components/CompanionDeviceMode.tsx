@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
   BatteryCharging,
   Cpu,
   Radio,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
+import { evaluatePairedDeviceSecurity } from '../utils/hardwareSecurityAudit';
 
 interface CompanionDeviceModeProps {
   pairId: string;
@@ -24,7 +26,7 @@ async function discoverLocalWebRtcIps(): Promise<string[]> {
       pc.createDataChannel('redline-probe');
       pc.onicecandidate = (evt) => {
         if (!evt.candidate || !evt.candidate.candidate) return;
-        const match = evt.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+|[a-f0-9:]+\.local)/i);
+        const match = evt.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+|[a-f0-9-]+\.local)/i);
         if (match) found.add(match[1]);
       };
       void pc.createOffer().then((offer) => pc.setLocalDescription(offer));
@@ -65,8 +67,10 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [flashActive, setFlashActive] = useState(false);
   const [sensorReading, setSensorReading] = useState<{ alpha?: number; beta?: number; gamma?: number }>({});
+  const [lastLocalIps, setLastLocalIps] = useState<string[]>([]);
   const [lastTelemetry, setLastTelemetry] = useState<Record<string, unknown>>({});
   const [eventLog, setEventLog] = useState<string[]>([]);
+  const aeadMbpsRef = useRef<number | null>(null);
 
   const addLog = (line: string) => {
     setEventLog((prev) => [`[${new Date().toLocaleTimeString()}] ${line}`, ...prev.slice(0, 24)]);
@@ -100,8 +104,27 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
     return () => window.removeEventListener('deviceorientation', onOrient);
   }, []);
 
+  const runHardwareAeadBench = async (): Promise<{ mbps: number; elapsedMs: number }> => {
+    const key = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const payload = new Uint8Array(256 * 1024);
+    crypto.getRandomValues(payload.subarray(0, 65536));
+    const start = performance.now();
+    const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload);
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+    const elapsedMs = Math.max(0.1, performance.now() - start);
+    const mbps = Number((((payload.byteLength * 2) / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(1));
+    aeadMbpsRef.current = mbps;
+    return { mbps, elapsedMs: Number(elapsedMs.toFixed(2)) };
+  };
+
   const pushTelemetryAndHandleCommands = async () => {
     const localIps = await discoverLocalWebRtcIps();
+    setLastLocalIps(localIps);
     const navAny = navigator as unknown as {
       deviceMemory?: number;
       connection?: { effectiveType?: string; downlink?: number; rtt?: number };
@@ -128,6 +151,7 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
         : 'standard-https',
       battery: batteryInfo ? `${batteryInfo.percent}% (${batteryInfo.charging ? 'Charging' : 'Battery'})` : 'n/a',
       orientationDeg: sensorReading,
+      ...(aeadMbpsRef.current ? { aeadMbps: aeadMbpsRef.current } : {}),
     };
     setLastTelemetry(summary);
 
@@ -182,6 +206,22 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
           await crypto.subtle.digest('SHA-256', buf);
           const dur = (performance.now() - cStart).toFixed(2);
           resultText = `Hardware WebCrypto SHA-256 over 64 KiB CSPRNG completed in ${dur} ms`;
+        } else if (cmd.action === 'aead-hardware-bench') {
+          const bench = await runHardwareAeadBench();
+          resultText = `Hardware AES-256-GCM Encrypt+Decrypt (256 KiB x2): ${bench.mbps} MB/s in ${bench.elapsedMs} ms`;
+        } else if (cmd.action === 'webrtc-leak-audit') {
+          const ipv4Leaks = localIps.filter((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip));
+          const mdnsCount = localIps.filter((ip) => ip.endsWith('.local')).length;
+          resultText =
+            ipv4Leaks.length > 0
+              ? `WARN: WebRTC exposed raw RFC1918 LAN IP(s): ${ipv4Leaks.join(', ')} (Enable browser mDNS ICE obfuscation)`
+              : `PASS: Raw LAN IPs masked (${mdnsCount} mDNS .local candidate(s), 0 private IPv4 leaks)`;
+        } else if (cmd.action === 'sensor-privacy-audit') {
+          const hasOrient =
+            sensorReading.alpha !== undefined ||
+            sensorReading.beta !== undefined ||
+            sensorReading.gamma !== undefined;
+          resultText = `Surface Audit -> GPU="${summary.gpuRenderer}" | BatteryAPI=${summary.battery !== 'n/a' ? 'EXPOSED' : 'BLOCKED'} | MotionStream=${hasOrient ? 'ACTIVE' : 'GATED'}`;
         } else if (cmd.action === 'port-summary') {
           resultText = `Authorized Telemetry Summary -> Cores: ${summary.logicalCores} | GPU: ${summary.gpuRenderer} | WebRTC IPs: ${localIps.length ? localIps.join(', ') : 'masked'} | Link: ${summary.network}`;
         } else {
@@ -213,6 +253,18 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
     }, 3000);
     return () => window.clearInterval(id);
   }, [pairId, token, deviceName]);
+
+  const livePosture = useMemo(
+    () =>
+      evaluatePairedDeviceSecurity({
+        deviceName,
+        deviceKind: isTouch ? 'phone' : 'computer',
+        platform: typeof navigator !== 'undefined' ? navigator.platform : 'Web',
+        localIps: lastLocalIps,
+        hardwareSummary: lastTelemetry,
+      }),
+    [deviceName, isTouch, lastLocalIps, lastTelemetry]
+  );
 
   return (
     <div
@@ -293,9 +345,22 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
               <Radio className="w-3.5 h-3.5" />
               <span>Enable Motion / Gyro Sensors</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                void runHardwareAeadBench().then((b) => {
+                  addLog(`Local AES-256-GCM Hardware AEAD Benchmark: ${b.mbps} MB/s (${b.elapsedMs} ms)`);
+                  void pushTelemetryAndHandleCommands();
+                });
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Run AES-256-GCM Hardware Bench</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
               <p className="text-zinc-500 flex items-center gap-1">
                 <Cpu className="w-3.5 h-3.5" />
@@ -313,6 +378,50 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
               <p className="font-mono font-bold mt-1 truncate">
                 {String(lastTelemetry.battery || 'n/a')} · {String(lastTelemetry.network || 'https')}
               </p>
+            </div>
+          </div>
+
+          {/* Live Security Attack & Defense Posture */}
+          <div className="p-4 rounded-xl bg-[#FAFAFA] border border-zinc-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-mono font-bold text-[#09090B]">
+                LIVE HARDWARE ATTACK &amp; DEFENSE POSTURE
+              </p>
+              <span className="text-xs font-mono font-bold text-[#DC2626] tabular-nums">
+                {livePosture.grade} · {livePosture.score}/100
+              </span>
+            </div>
+            <div className="space-y-2">
+              {livePosture.findings.map((f, i) => (
+                <div
+                  key={i}
+                  className={`p-3 rounded-lg border text-xs space-y-1 ${
+                    f.severity === 'PASS'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : f.severity === 'WARN'
+                      ? 'bg-amber-50 border-amber-200 text-amber-950'
+                      : 'bg-red-50 border-red-200 text-red-950'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono font-bold">
+                    <span>{f.surface}</span>
+                    <span className="inline-flex items-center gap-1">
+                      {f.severity === 'PASS' ? (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                      )}
+                      <span>{f.severity}</span>
+                    </span>
+                  </div>
+                  <p>
+                    <span className="font-semibold">Attack Vector:</span> {f.attackVector}
+                  </p>
+                  <p>
+                    <span className="font-semibold">Defense:</span> {f.defenseControl}
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
 

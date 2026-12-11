@@ -14,9 +14,19 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Terminal,
   Usb,
   Wifi,
 } from 'lucide-react';
+import {
+  analyzeBleGattSecurity,
+  analyzeUartStreamSecurity,
+  analyzeUsbDescriptorSecurity,
+  evaluatePairedDeviceSecurity,
+  formatUsbHex,
+  HardwareAuditReport,
+  usbClassLabel,
+} from '../utils/hardwareSecurityAudit';
 
 interface PairedDeviceRecord {
   deviceId: string;
@@ -31,7 +41,15 @@ interface PairedDeviceRecord {
 interface BridgeCommandRecord {
   id: string;
   targetDeviceId: string;
-  action: 'ping-latency' | 'sensor-snapshot' | 'identify-flash' | 'crypto-benchmark' | 'port-summary';
+  action:
+    | 'ping-latency'
+    | 'sensor-snapshot'
+    | 'identify-flash'
+    | 'crypto-benchmark'
+    | 'port-summary'
+    | 'webrtc-leak-audit'
+    | 'aead-hardware-bench'
+    | 'sensor-privacy-audit';
   issuedAtMs: number;
   status: 'pending' | 'completed';
   result?: string;
@@ -62,12 +80,39 @@ interface HostInspectResponse {
   };
 }
 
+interface AuditedUsbEntry {
+  productName: string;
+  manufacturerName: string;
+  vendorId: number;
+  productId: number;
+  deviceClass: number;
+  interfaceClasses: number[];
+  endpointCount: number;
+  source: 'real-webusb' | 'hardware-lab-sample';
+  report: HardwareAuditReport;
+}
+
+interface AuditedBleEntry {
+  deviceName: string;
+  deviceId: string;
+  services: string[];
+  readableCharacteristics: {
+    service: string;
+    characteristic: string;
+    valuePreview: string;
+  }[];
+  source: 'real-webbluetooth' | 'hardware-lab-sample';
+  report: HardwareAuditReport;
+}
+
 interface DeviceBridgeStudioProps {
   onLaunchLocalPairView?: (pairId: string, token: string) => void;
+  onPracticeHardwareRange?: (hostId: string, initialCmd?: string) => void;
 }
 
 export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
   onLaunchLocalPairView,
+  onPracticeHardwareRange,
 }) => {
   const [bridgeTab, setBridgeTab] = useState<'qr-bridge' | 'hardware-bus' | 'host-audit'>('qr-bridge');
 
@@ -97,11 +142,14 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
 
   // 2. WebUSB / WebSerial / WebBluetooth Hardware Bus state
   const [hwLog, setHwLog] = useState<string[]>([
-    'Hardware Bus Console initialized. Pair USB devices, serial UART adapters (ESP32/Arduino/JTAG), or BLE peripherals directly from Chrome/Edge.',
+    'Hardware Bus Console initialized. Connect real USB hardware, serial UART adapters (ESP32/STM32/JTAG), or BLE GATT peripherals for low-level security inspection.',
   ]);
   const [serialBaud, setSerialBaud] = useState(115200);
   const [serialPortRef, setSerialPortRef] = useState<unknown>(null);
   const [serialTxCmd, setSerialTxCmd] = useState('AT+INFO');
+  const [usbAudits, setUsbAudits] = useState<AuditedUsbEntry[]>([]);
+  const [bleAudits, setBleAudits] = useState<AuditedBleEntry[]>([]);
+  const [copiedUsbPolicy, setCopiedUsbPolicy] = useState(false);
 
   // 3. SSRF-Guarded Authorized Host & IP Posture Inspector state
   const [inspectTarget, setInspectTarget] = useState('cloudflare.com');
@@ -126,6 +174,8 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
     const origin = window.location.origin;
     return `node -e "const os=require('os');const ifs=Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal).map(x=>x.address);fetch('${origin}/api/device-bridge/telemetry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pairId:'${pairId}',token:'${secretToken}',deviceId:'pc_'+os.hostname().replace(/[^a-zA-Z0-9]/g,'_'),deviceName:os.hostname(),deviceKind:'agent',platform:os.platform()+' '+os.arch()+' ('+os.release()+')',localIps:ifs,hardwareSummary:{cpuModel:os.cpus()[0]?.model,cores:os.cpus().length,totalMemGb:(os.totalmem()/1e9).toFixed(1),freeMemGb:(os.freemem()/1e9).toFixed(1),uptimeMin:Math.round(os.uptime()/60)}})}).then(r=>r.json()).then(d=>console.log('Paired to Redline Academy:',d))"`;
   }, [pairId, secretToken]);
+
+  const uartFindings = useMemo(() => analyzeUartStreamSecurity(hwLog), [hwLog]);
 
   const handleCreateSession = async () => {
     setBridgeBusy(true);
@@ -209,34 +259,99 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
   };
 
   const appendHwLog = (msg: string) => {
-    setHwLog((prev) => [...prev.slice(-40), `[${new Date().toLocaleTimeString()}] ${msg}`]);
+    setHwLog((prev) => [...prev.slice(-45), `[${new Date().toLocaleTimeString()}] ${msg}`]);
   };
 
   const handleRequestUsb = async () => {
     const nav = navigator as unknown as {
-      usb?: { requestDevice: (opts: { filters: unknown[] }) => Promise<{
-        productName?: string;
-        manufacturerName?: string;
-        vendorId: number;
-        productId: number;
-        serialNumber?: string;
-        deviceClass: number;
-      }> };
+      usb?: {
+        requestDevice: (opts: { filters: unknown[] }) => Promise<{
+          productName?: string;
+          manufacturerName?: string;
+          vendorId: number;
+          productId: number;
+          serialNumber?: string;
+          deviceClass: number;
+          configurations?: {
+            interfaces?: {
+              alternates?: { interfaceClass: number; endpoints?: unknown[] }[];
+            }[];
+          }[];
+        }>;
+      };
     };
     if (!nav.usb) {
-      appendHwLog('WebUSB API not exposed in this browser runtime (supported in HTTPS/localhost Chromium/Edge/Android Chrome).');
+      appendHwLog('WebUSB API not exposed in this browser runtime (supported in HTTPS/localhost Chromium/Edge/Android Chrome). Use "Audit BadUSB / JTAG Lab Sample" below to practice USBGuard rules.');
       return;
     }
     try {
       const dev = await nav.usb.requestDevice({ filters: [] });
+      const interfaceClasses: number[] = [];
+      let endpointCount = 0;
+      const configs = dev.configurations || [];
+      for (const cfg of configs) {
+        for (const iface of cfg.interfaces || []) {
+          for (const alt of iface.alternates || []) {
+            if (!interfaceClasses.includes(alt.interfaceClass)) {
+              interfaceClasses.push(alt.interfaceClass);
+            }
+            endpointCount += alt.endpoints?.length || 0;
+          }
+        }
+      }
+      const productName = dev.productName || 'USB Peripheral';
+      const manufacturerName = dev.manufacturerName || 'Unknown Vendor';
+      const report = analyzeUsbDescriptorSecurity({
+        productName,
+        manufacturerName,
+        vendorId: dev.vendorId,
+        productId: dev.productId,
+        deviceClass: dev.deviceClass,
+        interfaceClasses,
+        endpointCount,
+      });
+
+      setUsbAudits((prev) => [
+        {
+          productName,
+          manufacturerName,
+          vendorId: dev.vendorId,
+          productId: dev.productId,
+          deviceClass: dev.deviceClass,
+          interfaceClasses,
+          endpointCount,
+          source: 'real-webusb',
+          report,
+        },
+        ...prev.slice(0, 3),
+      ]);
+
       appendHwLog(
-        `USB Device Paired: ${dev.productName || 'Unknown'} (${dev.manufacturerName || 'Unknown Vendor'}) VID:0x${dev.vendorId
-          .toString(16)
-          .padStart(4, '0')} PID:0x${dev.productId.toString(16).padStart(4, '0')} Class:${dev.deviceClass}`
+        `USB Device Audited: ${productName} (${manufacturerName}) VID:0x${formatUsbHex(dev.vendorId)} PID:0x${formatUsbHex(dev.productId)} Classes:[${interfaceClasses.map((c) => `0x${c.toString(16).padStart(2, '0')}`).join(',') || dev.deviceClass}] -> Grade ${report.grade} (${report.score}/100)`
       );
     } catch (err) {
       appendHwLog(`WebUSB selection cancelled or blocked: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+
+  const handleLoadUsbLabSample = () => {
+    const sample = {
+      productName: 'Teensy HID + MassStorage Auditor',
+      manufacturerName: 'Hardware Lab Peripheral',
+      vendorId: 0x16c0,
+      productId: 0x0486,
+      deviceClass: 0x00,
+      interfaceClasses: [0x03, 0x08],
+      endpointCount: 4,
+    };
+    const report = analyzeUsbDescriptorSecurity(sample);
+    setUsbAudits((prev) => [
+      { ...sample, source: 'hardware-lab-sample', report },
+      ...prev.slice(0, 3),
+    ]);
+    appendHwLog(
+      `Loaded USB Descriptor Capture: ${sample.productName} VID:0x16c0 PID:0x0486 -> BadUSB Composite Risk Grade ${report.grade}`
+    );
   };
 
   const handleRequestSerial = async () => {
@@ -284,21 +399,31 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
     }
   };
 
-  const handleSendSerialTx = async () => {
+  const handleSendSerialTx = async (overrideCmd?: string) => {
+    const cmd = (overrideCmd ?? serialTxCmd).trim();
+    if (!cmd) return;
     const port = serialPortRef as { writable?: WritableStream<Uint8Array> } | null;
     if (!port?.writable) {
-      appendHwLog('Connect a WebSerial UART port first before transmitting.');
+      appendHwLog(`Connect a real WebSerial UART adapter before transmitting "${cmd}".`);
       return;
     }
     try {
       const writer = port.writable.getWriter();
-      const bytes = new TextEncoder().encode(`${serialTxCmd}\r\n`);
+      const bytes = new TextEncoder().encode(`${cmd}\r\n`);
       await writer.write(bytes);
       writer.releaseLock();
-      appendHwLog(`UART TX >> ${serialTxCmd}`);
+      appendHwLog(`UART TX >> ${cmd}`);
     } catch (err) {
       appendHwLog(`UART TX error: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+
+  const handleInjectUartCaptureSample = () => {
+    appendHwLog('UART RX << U-Boot 2024.01-edge-gw (SPI NOR 16MiB)');
+    appendHwLog('UART RX << Hit any key to stop autoboot: 3');
+    appendHwLog('UART RX << bootargs=console=ttyS0,115200 root=/dev/mtdblock3 init=/bin/sh');
+    appendHwLog('UART RX << wpa_passphrase=FactoryProvisioningPSK_ChangeMe');
+    appendHwLog('UART RX << root@edge-iot-gw:/# id -> uid=0(root) gid=0(root)');
   };
 
   const handleRequestBluetooth = async () => {
@@ -307,6 +432,16 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
         requestDevice: (opts: { acceptAllDevices: boolean; optionalServices: string[] }) => Promise<{
           id: string;
           name?: string;
+          gatt?: {
+            connect: () => Promise<{
+              connected: boolean;
+              getPrimaryService: (service: string) => Promise<{
+                getCharacteristic: (char: string) => Promise<{
+                  readValue: () => Promise<DataView>;
+                }>;
+              }>;
+            }>;
+          };
         }>;
       };
     };
@@ -319,7 +454,85 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
         acceptAllDevices: true,
         optionalServices: ['battery_service', 'device_information', 'generic_access'],
       });
-      appendHwLog(`BLE Device Paired: ${device.name || 'Unnamed BLE Peripheral'} (ID: ${device.id})`);
+      const devName = device.name || 'Unnamed BLE Peripheral';
+      appendHwLog(`BLE Device Selected: ${devName} (ID: ${device.id}). Probing GATT characteristics...`);
+
+      const servicesFound: string[] = [];
+      const readableCharacteristics: AuditedBleEntry['readableCharacteristics'] = [];
+      let connectedGatt = false;
+
+      if (device.gatt) {
+        try {
+          const server = await device.gatt.connect();
+          connectedGatt = Boolean(server.connected);
+          try {
+            const batSvc = await server.getPrimaryService('battery_service');
+            servicesFound.push('battery_service');
+            const batChar = await batSvc.getCharacteristic('battery_level');
+            const dv = await batChar.readValue();
+            const pct = dv.getUint8(0);
+            readableCharacteristics.push({
+              service: 'battery_service',
+              characteristic: 'battery_level',
+              valuePreview: `${pct}%`,
+            });
+            appendHwLog(`BLE GATT Read [battery_level]: ${pct}% (Unauthenticated Read)`);
+          } catch {
+            // Battery service absent or requires auth
+          }
+
+          try {
+            const infoSvc = await server.getPrimaryService('device_information');
+            servicesFound.push('device_information');
+            const dec = new TextDecoder();
+            for (const charName of [
+              'manufacturer_name_string',
+              'model_number_string',
+              'firmware_revision_string',
+            ]) {
+              try {
+                const ch = await infoSvc.getCharacteristic(charName);
+                const val = dec.decode(await ch.readValue()).replace(/\0/g, '').trim();
+                if (val) {
+                  readableCharacteristics.push({
+                    service: 'device_information',
+                    characteristic: charName,
+                    valuePreview: val,
+                  });
+                  appendHwLog(`BLE GATT Read [${charName}]: "${val}"`);
+                }
+              } catch {
+                // Characteristic unavailable or encrypted
+              }
+            }
+          } catch {
+            // Device Information service absent
+          }
+        } catch (gattErr) {
+          appendHwLog(`BLE GATT connect notice: ${gattErr instanceof Error ? gattErr.message : String(gattErr)}`);
+        }
+      }
+
+      const report = analyzeBleGattSecurity({
+        deviceName: devName,
+        deviceId: device.id,
+        services: servicesFound,
+        readableCharacteristics,
+        connectedGatt,
+      });
+
+      setBleAudits((prev) => [
+        {
+          deviceName: devName,
+          deviceId: device.id,
+          services: servicesFound,
+          readableCharacteristics,
+          source: 'real-webbluetooth',
+          report,
+        },
+        ...prev.slice(0, 3),
+      ]);
+      appendHwLog(`BLE GATT Posture Graded: ${report.grade} (${report.score}/100)`);
     } catch (err) {
       appendHwLog(`Web Bluetooth scan closed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -357,10 +570,10 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
       <div className="bg-white border border-zinc-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-mono font-semibold text-[#DC2626] mb-0.5">
-            REAL DEVICE &amp; HARDWARE TELEMETRY BRIDGE
+            REAL DEVICE &amp; HARDWARE SECURITY AUDIT BRIDGE
           </p>
           <p className="text-xs text-zinc-600">
-            Pair your real phone or computer via QR code, inspect attached USB/Serial/BLE hardware, or audit public host TLS &amp; DNS security posture.
+            Pair real phones or computers via QR, audit low-level WebUSB descriptors, UART serial consoles, and BLE GATT services for attack vectors and hardening controls.
           </p>
         </div>
 
@@ -407,14 +620,14 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
       {bridgeTab === 'qr-bridge' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Session Generator + QR + Local Workstation Agent */}
-          <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
+          <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold text-[#09090B]">
                   Pair Real Phone or Computer
                 </h2>
                 <p className="text-xs text-zinc-600 mt-1">
-                  Create an authenticated bridge token to run authorized read-only hardware telemetry (CPU cores, GPU renderer, battery, WebRTC LAN interfaces, sensors, and WebCrypto benchmark). Remote OS shells are disabled by design for safety.
+                  Create an authenticated bridge token to run authorized hardware security audits (WebRTC LAN IP leak detection, AES-256-GCM hardware AEAD crypto benchmark, GPU/sensor fingerprinting checks, and workstation network inventory).
                 </p>
               </div>
               <QrCode className="w-5 h-5 text-[#DC2626] shrink-0" />
@@ -476,7 +689,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
                     PAIRING PIN: {pairId}
                   </p>
                   <p className="text-xs text-zinc-600">
-                    Scan with your iPhone or Android camera to connect over HTTPS with motion sensors, battery, and WebRTC LAN interface telemetry.
+                    Scan with your phone camera to connect over HTTPS and inspect WebRTC LAN leaks, motion sensor exposure, and hardware AES-256-GCM acceleration.
                   </p>
                   <p className="text-[11px] font-mono text-zinc-500 break-all">
                     {pairingUrl}
@@ -511,28 +724,40 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
             )}
           </div>
 
-          {/* Right: Live Paired Devices & Remote Diagnostic Actions */}
-          <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
+          {/* Right: Live Paired Devices & Security Audit Controls */}
+          <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3">
               <div>
                 <h2 className="font-display text-lg font-bold text-[#09090B]">
-                  Connected Hardware &amp; Telemetry Stream
+                  Connected Devices &amp; Attack/Defense Telemetry
                 </h2>
                 <p className="text-xs text-zinc-500">
                   {devices.length === 0
                     ? 'Waiting for a phone, browser, or workstation agent to join...'
-                    : `${devices.length} authorized device(s) reporting real telemetry`}
+                    : `${devices.length} authorized device(s) under live security evaluation`}
                 </p>
               </div>
-              {pairId && (
-                <button
-                  type="button"
-                  onClick={() => void refreshBridgeStatus()}
-                  className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg"
-                >
-                  Refresh
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {onPracticeHardwareRange && (
+                  <button
+                    type="button"
+                    onClick={() => onPracticeHardwareRange('edge-iot-gw', 'ss -tulpn')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg transition-colors"
+                  >
+                    <Terminal className="w-3.5 h-3.5" />
+                    <span>Open IoT Hardware Range</span>
+                  </button>
+                )}
+                {pairId && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshBridgeStatus()}
+                    className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg"
+                  >
+                    Refresh
+                  </button>
+                )}
+              </div>
             </div>
 
             {devices.length === 0 ? (
@@ -542,62 +767,113 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
                   No Devices Connected Yet
                 </p>
                 <p className="text-xs text-zinc-600 max-w-md mx-auto">
-                  Click "Generate Pairing Session" on the left, then click "Connect This Computer Now" or scan the QR code with your smartphone to inspect real live device hardware.
+                  Click "Generate Pairing Session" on the left, then click "Connect This Computer Now" or scan the QR code with your smartphone to audit live hardware telemetry and WebRTC/crypto security posture.
                 </p>
               </div>
             ) : (
               <div className="space-y-4">
-                {devices.map((dev) => (
-                  <div
-                    key={dev.deviceId}
-                    className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-mono font-bold text-[#DC2626] uppercase">
-                          {dev.deviceKind} · {dev.platform}
-                        </p>
-                        <p className="font-display text-base font-bold text-[#09090B]">
-                          {dev.deviceName}
-                        </p>
+                {devices.map((dev) => {
+                  const posture = evaluatePairedDeviceSecurity({
+                    deviceName: dev.deviceName,
+                    deviceKind: dev.deviceKind,
+                    platform: dev.platform,
+                    localIps: dev.localIps,
+                    hardwareSummary: dev.hardwareSummary,
+                  });
+                  return (
+                    <div
+                      key={dev.deviceId}
+                      className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-mono font-bold text-[#DC2626] uppercase">
+                            {dev.deviceKind} · {dev.platform}
+                          </p>
+                          <p className="font-display text-base font-bold text-[#09090B]">
+                            {dev.deviceName}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-1 rounded-md bg-[#09090B] text-white text-xs font-mono font-bold tabular-nums">
+                            Posture {posture.grade} ({posture.score}/100)
+                          </span>
+                          <span className="text-[11px] font-mono text-zinc-500">
+                            {new Date(dev.lastSeenMs).toLocaleTimeString()}
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-[11px] font-mono text-zinc-500">
-                        Last frame: {new Date(dev.lastSeenMs).toLocaleTimeString()}
-                      </span>
+
+                      {dev.localIps.length > 0 && (
+                        <p className="text-xs font-mono text-zinc-700 break-all">
+                          Discovered Interfaces: {dev.localIps.join(' · ')}
+                        </p>
+                      )}
+
+                      <pre className="p-3 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-[11px] overflow-x-auto">
+                        {JSON.stringify(dev.hardwareSummary, null, 2)}
+                      </pre>
+
+                      {/* Paired Attack-vs-Defense Hardware Security Findings */}
+                      <div className="grid grid-cols-1 gap-2">
+                        {posture.findings.map((f, idx) => (
+                          <div
+                            key={idx}
+                            className={`p-3 rounded-lg border text-xs space-y-1 ${
+                              f.severity === 'PASS'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                                : f.severity === 'WARN'
+                                ? 'bg-amber-50 border-amber-200 text-amber-950'
+                                : 'bg-red-50 border-red-200 text-red-950'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono font-bold">
+                              <span>{f.surface}</span>
+                              <span className="inline-flex items-center gap-1">
+                                {f.severity === 'PASS' ? (
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ShieldAlert className="w-3.5 h-3.5" />
+                                )}
+                                <span>{f.severity}</span>
+                              </span>
+                            </div>
+                            <p>
+                              <span className="font-semibold">Attack Vector:</span> {f.attackVector}
+                            </p>
+                            <p>
+                              <span className="font-semibold">Defensive Hardening:</span> {f.defenseControl}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(
+                          [
+                            { action: 'webrtc-leak-audit', label: 'Audit WebRTC LAN Leaks' },
+                            { action: 'aead-hardware-bench', label: 'AES-256-GCM Hardware Bench' },
+                            { action: 'sensor-privacy-audit', label: 'Sensor & GPU Fingerprint Audit' },
+                            { action: 'ping-latency', label: 'Measure RTT Latency' },
+                            { action: 'sensor-snapshot', label: 'Snapshot Sensors / Battery' },
+                            { action: 'crypto-benchmark', label: 'SHA-256 CSPRNG Bench' },
+                            { action: 'port-summary', label: 'Interface Summary' },
+                            { action: 'identify-flash', label: 'Identify Screen Pulse' },
+                          ] as const
+                        ).map((cmd) => (
+                          <button
+                            key={cmd.action}
+                            type="button"
+                            onClick={() => void handleQueueDeviceCommand(dev.deviceId, cmd.action)}
+                            className="px-3 py-1.5 text-xs font-semibold bg-white border border-zinc-300 hover:border-[#09090B] text-[#09090B] rounded-lg transition-colors"
+                          >
+                            {cmd.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-
-                    {dev.localIps.length > 0 && (
-                      <p className="text-xs font-mono text-zinc-700">
-                        Discovered Interfaces: {dev.localIps.join(' · ')}
-                      </p>
-                    )}
-
-                    <pre className="p-3 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-[11px] overflow-x-auto">
-                      {JSON.stringify(dev.hardwareSummary, null, 2)}
-                    </pre>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(
-                        [
-                          { action: 'ping-latency', label: 'Measure RTT Latency' },
-                          { action: 'sensor-snapshot', label: 'Snapshot Sensors / Battery' },
-                          { action: 'crypto-benchmark', label: 'Run WebCrypto SHA-256 Bench' },
-                          { action: 'port-summary', label: 'Interface & Spec Summary' },
-                          { action: 'identify-flash', label: 'Identify Screen Pulse' },
-                        ] as const
-                      ).map((cmd) => (
-                        <button
-                          key={cmd.action}
-                          type="button"
-                          onClick={() => void handleQueueDeviceCommand(dev.deviceId, cmd.action)}
-                          className="px-3 py-1.5 text-xs font-semibold bg-white border border-zinc-300 hover:border-[#09090B] text-[#09090B] rounded-lg transition-colors"
-                        >
-                          {cmd.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -634,101 +910,339 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
       )}
 
       {bridgeTab === 'hardware-bus' && (
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
-                <Usb className="w-4 h-4" />
-                <span>WEBUSB PERIPHERAL INSPECTOR</span>
+        <div className="space-y-5">
+          <div className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#09090B]">
+                  Low-Level Hardware Bus Inspector (USB · UART/JTAG · BLE GATT)
+                </h2>
+                <p className="text-xs text-zinc-600 mt-0.5">
+                  Directly inspect USB interface classes (BadUSB HID / Mass Storage / Vendor JTAG), serial bootloader UART streams, and Bluetooth Low Energy GATT characteristics to generate host defense policies.
+                </p>
               </div>
-              <p className="text-xs text-zinc-600">
-                Inspect hardware security keys, RTL-SDR dongles, USB-C mobile debug interfaces, or STM32 boards attached to this computer.
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleRequestUsb()}
-                className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
-              >
-                Pair USB Hardware Device
-              </button>
-            </div>
-
-            <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
-                <Cpu className="w-4 h-4" />
-                <span>WEBSERIAL UART / JTAG BRIDGE</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="uart-baud-select" className="text-xs text-zinc-600 shrink-0">
-                  Baud:
-                </label>
-                <select
-                  id="uart-baud-select"
-                  value={serialBaud}
-                  onChange={(e) => setSerialBaud(Number(e.target.value))}
-                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-zinc-200 rounded-lg"
+              {onPracticeHardwareRange && (
+                <button
+                  type="button"
+                  onClick={() => onPracticeHardwareRange('edge-iot-gw', 'pqc-check')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg transition-colors whitespace-nowrap"
                 >
-                  <option value={9600}>9600</option>
-                  <option value={115200}>115200</option>
-                  <option value={921600}>921600</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleRequestSerial()}
-                className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
-              >
-                Open Serial UART Console
-              </button>
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>Practice Firmware Hardening in C++20 Range</span>
+                </button>
+              )}
             </div>
 
-            <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
-                <Bluetooth className="w-4 h-4" />
-                <span>WEB BLUETOOTH GATT SCANNER</span>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
+                  <Usb className="w-4 h-4" />
+                  <span>WEBUSB DESCRIPTOR &amp; BADUSB AUDIT</span>
+                </div>
+                <p className="text-xs text-zinc-600">
+                  Enumerates hardware interface classes (<code className="font-mono">0x03 HID</code>, <code className="font-mono">0x08 MSC</code>, <code className="font-mono">0xFF DFU/JTAG</code>) and generates USBGuard allowlist rules.
+                </p>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestUsb()}
+                    className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
+                  >
+                    Inspect Real USB Device
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoadUsbLabSample}
+                    className="w-full px-3.5 py-1.5 text-xs font-medium text-[#09090B] bg-white border border-zinc-200 hover:border-[#09090B] rounded-lg transition-colors"
+                  >
+                    Audit BadUSB Lab Sample (0x03+0x08)
+                  </button>
+                </div>
               </div>
-              <p className="text-xs text-zinc-600">
-                Enumerate nearby authorized Bluetooth Low Energy wearables, beacons, or embedded GATT peripherals.
+
+              <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
+                  <Cpu className="w-4 h-4" />
+                  <span>WEBSERIAL UART / JTAG CONSOLE</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="uart-baud-select" className="text-xs text-zinc-600 shrink-0">
+                    Baud:
+                  </label>
+                  <select
+                    id="uart-baud-select"
+                    value={serialBaud}
+                    onChange={(e) => setSerialBaud(Number(e.target.value))}
+                    className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-zinc-200 rounded-lg"
+                  >
+                    <option value={9600}>9600</option>
+                    <option value={115200}>115200</option>
+                    <option value={921600}>921600</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestSerial()}
+                    className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
+                  >
+                    Open Real Serial UART Port
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleInjectUartCaptureSample}
+                    className="w-full px-3.5 py-1.5 text-xs font-medium text-[#09090B] bg-white border border-zinc-200 hover:border-[#09090B] rounded-lg transition-colors"
+                  >
+                    Analyze Sample U-Boot Leak Capture
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
+                  <Bluetooth className="w-4 h-4" />
+                  <span>WEB BLUETOOTH GATT AUDITOR</span>
+                </div>
+                <p className="text-xs text-zinc-600">
+                  Connects to nearby BLE GATT peripherals, reads unauthenticated Device Information / Battery characteristics, and flags missing LE Secure Connections.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleRequestBluetooth()}
+                  className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
+                >
+                  Connect &amp; Audit BLE GATT Server
+                </button>
+              </div>
+            </div>
+
+            {/* UART TX Bar + Quick Low-Level Probes */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-mono text-zinc-500">UART Probes:</span>
+                {['AT+INFO', 'printenv', 'cat /proc/cpuinfo', 'id', 'dmesg | tail -n 10'].map((probe) => (
+                  <button
+                    key={probe}
+                    type="button"
+                    onClick={() => {
+                      setSerialTxCmd(probe);
+                      void handleSendSerialTx(probe);
+                    }}
+                    className="px-2 py-1 text-[11px] font-mono bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded"
+                  >
+                    {probe}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="uart-tx-cmd" className="sr-only">
+                  Serial UART command
+                </label>
+                <input
+                  id="uart-tx-cmd"
+                  type="text"
+                  value={serialTxCmd}
+                  onChange={(e) => setSerialTxCmd(e.target.value)}
+                  placeholder="UART TX command (e.g., AT+INFO, printenv, bootargs)..."
+                  className="flex-1 px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSendSerialTx()}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg whitespace-nowrap"
+                >
+                  Transmit UART Frame
+                </button>
+              </div>
+            </div>
+
+            <pre className="p-4 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-xs min-h-[160px] max-h-[240px] overflow-y-auto whitespace-pre-wrap">
+              {hwLog.join('\n')}
+            </pre>
+
+            {/* Live UART Security Stream Findings */}
+            <div className="space-y-2">
+              <p className="text-xs font-mono font-bold text-[#09090B]">
+                LIVE SERIAL UART STREAM SECURITY ANALYSIS ({uartFindings.length} finding(s))
               </p>
-              <button
-                type="button"
-                onClick={() => void handleRequestBluetooth()}
-                className="w-full px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
-              >
-                Scan BLE Peripherals
-              </button>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {uartFindings.map((f, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-3.5 rounded-lg border text-xs space-y-1 ${
+                      f.severity === 'PASS'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        : f.severity === 'WARN'
+                        ? 'bg-amber-50 border-amber-200 text-amber-950'
+                        : 'bg-red-50 border-red-200 text-red-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono font-bold">
+                      <span>{f.surface}</span>
+                      <span>{f.severity}</span>
+                    </div>
+                    <p>
+                      <span className="font-semibold">Attack:</span> {f.attackVector}
+                    </p>
+                    <p>
+                      <span className="font-semibold">Defense:</span> {f.defenseControl}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2">
-            <label htmlFor="uart-tx-cmd" className="sr-only">
-              Serial UART command
-            </label>
-            <input
-              id="uart-tx-cmd"
-              type="text"
-              value={serialTxCmd}
-              onChange={(e) => setSerialTxCmd(e.target.value)}
-              placeholder="UART TX command (e.g., AT+INFO, bootargs)..."
-              className="flex-1 px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg"
-            />
-            <button
-              type="button"
-              onClick={() => void handleSendSerialTx()}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg whitespace-nowrap"
-            >
-              Transmit UART Frame
-            </button>
-          </div>
+          {/* Audited USB Descriptor Cards */}
+          {usbAudits.length > 0 && (
+            <div className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-4">
+              <h3 className="font-display text-base font-bold text-[#09090B]">
+                USB Descriptor Security &amp; USBGuard Hardening Reports
+              </h3>
+              <div className="space-y-4">
+                {usbAudits.map((entry, idx) => (
+                  <div
+                    key={`${entry.vendorId}-${entry.productId}-${idx}`}
+                    className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-mono font-bold text-[#DC2626]">
+                          VID:0x{formatUsbHex(entry.vendorId)} · PID:0x{formatUsbHex(entry.productId)} ·{' '}
+                          {entry.source === 'real-webusb' ? 'REAL HARDWARE USB' : 'LAB DESCRIPTOR SAMPLE'}
+                        </p>
+                        <p className="font-display text-sm font-bold text-[#09090B]">
+                          {entry.productName} ({entry.manufacturerName})
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-md bg-[#09090B] text-white text-xs font-mono font-bold">
+                        Grade {entry.report.grade} ({entry.report.score}/100)
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono text-zinc-600">
+                      Interfaces:{' '}
+                      {entry.interfaceClasses.length
+                        ? entry.interfaceClasses.map(usbClassLabel).join(' · ')
+                        : usbClassLabel(entry.deviceClass)}{' '}
+                      ({entry.endpointCount} endpoints)
+                    </p>
 
-          <pre className="p-4 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-xs min-h-[170px] max-h-[240px] overflow-y-auto whitespace-pre-wrap">
-            {hwLog.join('\n')}
-          </pre>
+                    <div className="grid grid-cols-1 gap-2">
+                      {entry.report.findings.map((f, fIdx) => (
+                        <div
+                          key={fIdx}
+                          className={`p-3 rounded-lg border text-xs space-y-1 ${
+                            f.severity === 'PASS'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                              : f.severity === 'WARN'
+                              ? 'bg-amber-50 border-amber-200 text-amber-950'
+                              : 'bg-red-50 border-red-200 text-red-950'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono font-bold">
+                            <span>{f.surface}</span>
+                            <span>{f.severity}</span>
+                          </div>
+                          <p>
+                            <span className="font-semibold">Attack Vector:</span> {f.attackVector}
+                          </p>
+                          <p>
+                            <span className="font-semibold">Defense Control:</span> {f.defenseControl}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {entry.report.generatedPolicy && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#09090B]">
+                            Generated Linux USBGuard Allowlist / Audit Rule:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(entry.report.generatedPolicy || '');
+                              setCopiedUsbPolicy(true);
+                              window.setTimeout(() => setCopiedUsbPolicy(false), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC2626]"
+                          >
+                            {copiedUsbPolicy ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedUsbPolicy ? 'Copied Rule' : 'Copy USBGuard Rule'}</span>
+                          </button>
+                        </div>
+                        <pre className="p-3 rounded-lg bg-[#09090B] text-emerald-300 font-mono text-[11px] overflow-x-auto">
+                          {entry.report.generatedPolicy}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Audited BLE GATT Cards */}
+          {bleAudits.length > 0 && (
+            <div className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-4">
+              <h3 className="font-display text-base font-bold text-[#09090B]">
+                BLE GATT Enumeration &amp; Wireless Defense Reports
+              </h3>
+              <div className="space-y-4">
+                {bleAudits.map((entry, idx) => (
+                  <div
+                    key={`${entry.deviceId}-${idx}`}
+                    className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-mono font-bold text-[#DC2626]">
+                          BLE GATT · {entry.deviceId}
+                        </p>
+                        <p className="font-display text-sm font-bold text-[#09090B]">
+                          {entry.deviceName}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-md bg-[#09090B] text-white text-xs font-mono font-bold">
+                        Grade {entry.report.grade} ({entry.report.score}/100)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      {entry.report.findings.map((f, fIdx) => (
+                        <div
+                          key={fIdx}
+                          className={`p-3 rounded-lg border text-xs space-y-1 ${
+                            f.severity === 'PASS'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                              : f.severity === 'WARN'
+                              ? 'bg-amber-50 border-amber-200 text-amber-950'
+                              : 'bg-red-50 border-red-200 text-red-950'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono font-bold">
+                            <span>{f.surface}</span>
+                            <span>{f.severity}</span>
+                          </div>
+                          <p>
+                            <span className="font-semibold">Attack Vector:</span> {f.attackVector}
+                          </p>
+                          <p>
+                            <span className="font-semibold">Defense Control:</span> {f.defenseControl}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {bridgeTab === 'host-audit' && (
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
+        <div className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-zinc-200 pb-4">
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold text-[#09090B]">
@@ -790,7 +1304,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
 
           {inspectResult && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-4 rounded-lg bg-[#09090B] text-white">
                   <p className="text-[11px] font-mono text-zinc-400">POSTURE GRADE</p>
                   <p className="font-display text-2xl font-bold text-white tabular-nums">
