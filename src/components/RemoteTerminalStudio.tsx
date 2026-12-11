@@ -36,6 +36,8 @@ interface RemoteTerminalStudioProps {
   initialHostId?: string;
   initialCommand?: string;
   initialMode?: 'remote' | 'compiler' | 'device-bridge';
+  terminalVerbosity?: 'compact' | 'forensic';
+  autoVerifyDefense?: boolean;
   onFlagCaptured?: (totalCaptured: number) => void;
   onFlagsSync?: (flags: string[], totalCaptured: number) => void;
   onLaunchLocalPairView?: (pairId: string, token: string) => void;
@@ -143,6 +145,34 @@ int main() {
   return 0;
 }`,
   },
+  {
+    label: 'FNV-1a & Binary Integrity Verifier',
+    stdin: 'REDLINE_KERNEL_v6.8',
+    code: `#include <iostream>
+#include <string>
+#include <cstdint>
+#include <iomanip>
+
+constexpr uint64_t fnv1a_64(std::string_view data) {
+  uint64_t hash = 0xcbf29ce484222325ULL;
+  for (unsigned char c : data) {
+    hash ^= c;
+    hash *= 0x100000001b3ULL;
+  }
+  return hash;
+}
+
+int main() {
+  std::string payload;
+  if (!std::getline(std::cin, payload) || payload.empty()) {
+    payload = "REDLINE_KERNEL_v6.8";
+  }
+  uint64_t digest = fnv1a_64(payload);
+  std::cout << "FNV-1a 64-bit Digest [" << payload << "]: 0x"
+            << std::hex << std::setw(16) << std::setfill('0') << digest << "\\n";
+  return 0;
+}`,
+  },
 ];
 
 const RUST_PRESETS: { label: string; code: string }[] = [
@@ -162,6 +192,26 @@ fn main() {
     Some(len) => println!("Verified IPv4 Length (no panic): {} bytes", len),
     None => println!("Rejected truncated packet"),
   }
+}`,
+  },
+  {
+    label: 'Zeroize Secret Memory & AEAD Guard',
+    code: `#![forbid(unsafe_code)]
+
+pub struct SecretKey([u8; 32]);
+
+impl SecretKey {
+  pub fn wipe(&mut self) {
+    for b in self.0.iter_mut() {
+      *b = 0;
+    }
+  }
+}
+
+fn main() {
+  let mut key = SecretKey([0xA5; 32]);
+  key.wipe();
+  println!("Verified key material zeroized across 32 bytes cleanly");
 }`,
   },
   {
@@ -282,10 +332,107 @@ const HOST_GUIDES: Record<string, HostPracticeGuide> = {
   },
 };
 
+const AUTOCOMPLETE_COMMANDS: string[] = [
+  'cat README.txt',
+  'ls -la',
+  'linpeas',
+  'ebpf-trace',
+  'mitre-map',
+  'yara /opt/malware/beacon.bin',
+  'sigma all',
+  'sysctl -a',
+  'sha256sum README.txt',
+  'xxd README.txt',
+  'base64 README.txt',
+  'dig c2-dropper.invalid',
+  'dmesg',
+  'systemctl',
+  'nmap 10.10.24.0/24',
+  'ss -tulpn',
+  'tcpdump -i eth0',
+  'iptables -L',
+  'kerberoast',
+  'bloodhound',
+  'audit-mcp',
+  'defacement-audit',
+  'edr-telemetry',
+  'redteam-chain',
+  'objdump -d /opt/malware/beacon.bin',
+  'pqc-check',
+  'patch all',
+  'verify-defense',
+  'submit RLA{',
+  'hint',
+  'help',
+  'clear',
+];
+
+const TOOLKIT_TABS: {
+  id: 'recon' | 'forensics' | 'kernel' | 'defense';
+  label: string;
+  commands: string[];
+}[] = [
+  {
+    id: 'recon',
+    label: 'Recon & Network',
+    commands: [
+      'cat README.txt',
+      'ls -la',
+      'nmap 10.10.24.0/24',
+      'ss -tulpn',
+      'dig c2-dropper.invalid',
+      'tcpdump -i eth0',
+      'find / -perm -4000',
+    ],
+  },
+  {
+    id: 'forensics',
+    label: 'Exploit & Forensics',
+    commands: [
+      'linpeas',
+      'kerberoast',
+      'bloodhound',
+      'audit-mcp',
+      'defacement-audit',
+      'objdump -d /opt/malware/beacon.bin',
+      'sha256sum README.txt',
+      'xxd README.txt',
+    ],
+  },
+  {
+    id: 'kernel',
+    label: 'Kernel, YARA & eBPF',
+    commands: [
+      'ebpf-trace',
+      'yara /opt/malware/beacon.bin',
+      'sigma all',
+      'sysctl -a',
+      'dmesg',
+      'systemctl',
+      'edr-telemetry',
+      'redteam-chain',
+    ],
+  },
+  {
+    id: 'defense',
+    label: 'Blue-Team Defense',
+    commands: [
+      'mitre-map',
+      'pqc-check',
+      'iptables -L',
+      'patch all',
+      'verify-defense',
+      'linpeas && mitre-map && verify-defense',
+    ],
+  },
+];
+
 export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   initialHostId,
   initialCommand,
   initialMode,
+  terminalVerbosity = 'forensic',
+  autoVerifyDefense = true,
   onFlagCaptured,
   onFlagsSync,
   onLaunchLocalPairView,
@@ -293,6 +440,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   const [studioMode, setStudioMode] = useState<'remote' | 'compiler' | 'device-bridge'>(
     initialMode || 'remote'
   );
+  const [toolkitTab, setToolkitTab] = useState<'recon' | 'forensics' | 'kernel' | 'defense'>('recon');
   const [hosts, setHosts] = useState<RangeHostSummary[]>([]);
   const [activeHostId, setActiveHostId] = useState<string>(initialHostId || 'corp-web-01');
   const [loadingHosts, setLoadingHosts] = useState(true);
@@ -483,6 +631,20 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
               : h
           )
         );
+        if (
+          autoVerifyDefense &&
+          trimmed.startsWith('patch ') &&
+          !trimmed.includes('verify-defense')
+        ) {
+          setLines((prev) => [
+            ...prev,
+            {
+              id: `autoverify-${Date.now()}`,
+              type: 'system',
+              text: `[Auto-Verify Defense Enabled] Posture hardening applied on ${activeHostId}. Run "verify-defense" or click "Patch & Verify Defense" to confirm 100/100 score.`,
+            },
+          ]);
+        }
       }
     } catch (err) {
       setLines((prev) => [
@@ -869,32 +1031,42 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
               </div>
             </div>
 
-            {/* Quick Recon & Defense Commands Bar */}
-            <div className="px-4 py-2.5 bg-zinc-100 border-b border-zinc-200 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-mono text-zinc-500 mr-1">Quick Exec:</span>
-              {[
-                'cat README.txt',
-                'ls -la',
-                'nmap 10.10.24.0/24',
-                'defacement-audit',
-                'edr-telemetry',
-                'redteam-chain',
-                'kerberoast',
-                'bloodhound',
-                'audit-mcp',
-                'pqc-check',
-                'patch all',
-                'verify-defense',
-              ].map((qcmd) => (
-                <button
-                  key={qcmd}
-                  type="button"
-                  onClick={() => void runCommand(qcmd)}
-                  className="px-2.5 py-1 text-[11px] font-mono bg-white border border-zinc-200 hover:border-[#09090B] text-[#09090B] rounded-md transition-colors whitespace-nowrap"
-                >
-                  {qcmd}
-                </button>
-              ))}
+            {/* Tabbed Cyber Toolkit Command Deck */}
+            <div className="bg-zinc-100 border-b border-zinc-200 px-4 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex max-w-full overflow-x-auto p-0.5 bg-white border border-zinc-200 rounded-md">
+                  {TOOLKIT_TABS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setToolkitTab(t.id)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap shrink-0 ${
+                        toolkitTab === t.id
+                          ? 'bg-[#09090B] text-white'
+                          : 'text-zinc-600 hover:text-[#09090B]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-mono text-zinc-500">
+                  Tab: Autocomplete · Chaining: cmd1 &amp;&amp; cmd2 · Mode: {terminalVerbosity}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(TOOLKIT_TABS.find((t) => t.id === toolkitTab)?.commands || []).map((qcmd) => (
+                  <button
+                    key={qcmd}
+                    type="button"
+                    onClick={() => void runCommand(qcmd)}
+                    className="px-2.5 py-1 text-[11px] font-mono bg-white border border-zinc-200 hover:border-[#09090B] text-[#09090B] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    {qcmd}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Terminal Output Stream */}
@@ -921,7 +1093,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
               ))}
             </div>
 
-            {/* Command Input Bar */}
+            {/* Command Input Bar with Tab Autocomplete */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -938,7 +1110,13 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 value={cmdInput}
                 onChange={(e) => setCmdInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowUp' && history.length > 0) {
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const q = cmdInput.trim().toLowerCase();
+                    if (!q) return;
+                    const match = AUTOCOMPLETE_COMMANDS.find((c) => c.toLowerCase().startsWith(q));
+                    if (match) setCmdInput(match);
+                  } else if (e.key === 'ArrowUp' && history.length > 0) {
                     e.preventDefault();
                     const nextIdx = Math.min(historyIdx + 1, history.length - 1);
                     setHistoryIdx(nextIdx);
@@ -955,7 +1133,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                     }
                   }
                 }}
-                placeholder="Enter command (e.g., cat README.txt, nmap 10.10.24.0/24, submit RLA{...})"
+                placeholder="Enter command (Tab completes · e.g. linpeas && mitre-map, ebpf-trace, submit RLA{...})"
                 className="flex-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 focus:outline-none"
               />
               <button

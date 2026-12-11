@@ -43,6 +43,10 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   compactTables: false,
   publicLeaderboard: true,
   emailDigest: false,
+  terminalVerbosity: 'forensic',
+  autoVerifyDefense: true,
+  examTimerAlerts: true,
+  certificateTheme: 'crimson',
 };
 
 export enum OperationType {
@@ -134,6 +138,21 @@ function normalizePreferences(raw: unknown): UserPreferences {
     compactTables: Boolean(p.compactTables),
     publicLeaderboard: p.publicLeaderboard !== undefined ? Boolean(p.publicLeaderboard) : true,
     emailDigest: Boolean(p.emailDigest),
+    terminalVerbosity: p.terminalVerbosity === 'compact' ? 'compact' : 'forensic',
+    autoVerifyDefense: p.autoVerifyDefense !== undefined ? Boolean(p.autoVerifyDefense) : true,
+    examTimerAlerts: p.examTimerAlerts !== undefined ? Boolean(p.examTimerAlerts) : true,
+    certificateTheme:
+      p.certificateTheme === 'obsidian' || p.certificateTheme === 'iso' ? p.certificateTheme : 'crimson',
+  };
+}
+
+function toFirestorePreferences(prefs: UserPreferences) {
+  return {
+    threatMapSpeed: prefs.threatMapSpeed,
+    reducedMotion: prefs.reducedMotion,
+    compactTables: prefs.compactTables,
+    publicLeaderboard: prefs.publicLeaderboard,
+    emailDigest: prefs.emailDigest,
   };
 }
 
@@ -167,7 +186,7 @@ export async function upsertUserProfile(user: User): Promise<UserProfileData> {
         bio: '',
         certificateName: defaultDisplayName,
         avatarPreset: 'crimson-shield' as AvatarPreset,
-        preferences: DEFAULT_PREFERENCES,
+        preferences: toFirestorePreferences(DEFAULT_PREFERENCES),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -207,7 +226,7 @@ export async function upsertUserProfile(user: User): Promise<UserProfileData> {
           bio: mergedBio,
           certificateName: mergedCertName,
           avatarPreset: mergedAvatar,
-          preferences: mergedPrefs,
+          preferences: toFirestorePreferences(mergedPrefs),
           createdAt: existing.createdAt,
           updatedAt: serverTimestamp(),
         },
@@ -241,6 +260,8 @@ export async function saveUserProfile(
   try {
     const snap = await getDoc(ref);
     const createdAt = snap.exists() ? snap.data().createdAt : serverTimestamp();
+    const fullPrefs = normalizePreferences(profile.preferences);
+    const firestorePreferences = toFirestorePreferences(fullPrefs);
     const firestorePayload = {
       uid,
       displayName: (profile.displayName.trim() || 'Security Practitioner').slice(0, 100),
@@ -251,7 +272,7 @@ export async function saveUserProfile(
       bio: profile.bio.trim().slice(0, 300),
       certificateName: (profile.certificateName.trim() || profile.displayName.trim() || 'Security Practitioner').slice(0, 100),
       avatarPreset: normalizeAvatarPreset(profile.avatarPreset),
-      preferences: normalizePreferences(profile.preferences),
+      preferences: firestorePreferences,
     };
 
     await setDoc(ref, {
@@ -261,6 +282,7 @@ export async function saveUserProfile(
     });
     return {
       ...firestorePayload,
+      preferences: fullPrefs,
       lmsGoals: profile.lmsGoals,
     };
   } catch (error) {
@@ -433,6 +455,7 @@ export function subscribeCompetitionLeaderboard(
   const path = `competitions/${COMPETITION_SEASON_ID}/entries`;
   const q = query(
     collection(db, 'competitions', COMPETITION_SEASON_ID, 'entries'),
+    where('score', '>=', 0),
     orderBy('score', 'desc'),
     limit(25)
   );

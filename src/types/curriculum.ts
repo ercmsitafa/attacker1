@@ -143,12 +143,18 @@ export type AvatarPreset =
   | 'cipher-grid'
   | 'kernel-hex';
 
+export type CertificateTheme = 'crimson' | 'obsidian' | 'iso';
+
 export interface UserPreferences {
   threatMapSpeed: '1x' | '2x';
   reducedMotion: boolean;
   compactTables: boolean;
   publicLeaderboard: boolean;
   emailDigest: boolean;
+  terminalVerbosity?: 'compact' | 'forensic';
+  autoVerifyDefense?: boolean;
+  examTimerAlerts?: boolean;
+  certificateTheme?: CertificateTheme;
 }
 
 export interface LearnerGoals {

@@ -15,6 +15,7 @@ import {
   Timer,
 } from 'lucide-react';
 import {
+  CertificateTheme,
   Course,
   CourseTrack,
   LearningProgressState,
@@ -25,8 +26,10 @@ import { getAllMatrixModules } from '../data/moduleMatrix';
 import { RedlineLogoMark } from './RedlineLogoMark';
 import {
   EarnedCertificate,
+  buildCourseCompletionLedger,
   buildEarnedCertificates,
   buildEarnedPathDiplomas,
+  buildMarkdownCredentialBadge,
   buildVerificationUrl,
   exportCertificateToPdf,
   exportDiplomaToPdf,
@@ -51,6 +54,7 @@ interface AssessmentsViewProps {
   learnerOrganization?: string;
   learnerGithub?: string;
   learnerLinkedIn?: string;
+  initialCertTheme?: CertificateTheme;
   onRecordExamScore: (courseId: string, scorePercent: number) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenLab?: (labId: Course['labId']) => void;
@@ -95,12 +99,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   learnerOrganization,
   learnerGithub,
   learnerLinkedIn,
+  initialCertTheme = 'crimson',
   onRecordExamScore,
   onOpenCourse,
   onOpenLab,
   onSaveRecipientName,
 }) => {
-  const [viewMode, setViewMode] = useState<'exams' | 'quiz-drill'>('exams');
+  const [viewMode, setViewMode] = useState<'exams' | 'quiz-drill' | 'readiness'>('exams');
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     initialCourseId || courses[0].id
   );
@@ -114,6 +119,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
     learnerName || 'Security Practitioner'
   );
   const [certTab, setCertTab] = useState<'preview' | 'marks' | 'proof'>('preview');
+  const [certTheme, setCertTheme] = useState<CertificateTheme>(initialCertTheme);
   const [verifyQuery, setVerifyQuery] = useState(initialVerifyQuery || '');
   const [verifyFeedback, setVerifyFeedback] = useState<ReturnType<
     typeof verifyCredentialId
@@ -123,6 +129,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [transcriptBusy, setTranscriptBusy] = useState(false);
   const [summaryPdfBusy, setSummaryPdfBusy] = useState(false);
   const [copiedVerifyUrl, setCopiedVerifyUrl] = useState(false);
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
 
   // Sync recipient name if profile certificateName updates from Account Hub
   useEffect(() => {
@@ -162,6 +169,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const earnedDiplomas = useMemo(
     () => buildEarnedPathDiplomas(paths, courses, progress, customRecipient),
     [paths, courses, progress, customRecipient]
+  );
+
+  const readinessLedger = useMemo(
+    () => buildCourseCompletionLedger(courses, progress, earnedCertificates),
+    [courses, progress, earnedCertificates]
   );
 
   const activeCertificate: EarnedCertificate | undefined = earnedCertificates.find(
@@ -285,7 +297,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   };
 
   const handleDownloadPng = async (cert: EarnedCertificate) => {
-    const dataUrl = await renderCertificatePngWithQr(cert);
+    const dataUrl = await renderCertificatePngWithQr(cert, certTheme);
     if (!dataUrl) return;
     const link = document.createElement('a');
     link.href = dataUrl;
@@ -298,7 +310,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const handleDownloadPdf = async (cert: EarnedCertificate) => {
     setPdfBusy(true);
     try {
-      await exportCertificateToPdf(cert);
+      await exportCertificateToPdf(cert, certTheme);
     } finally {
       setPdfBusy(false);
     }
@@ -365,6 +377,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
     window.setTimeout(() => setCopiedVerifyUrl(false), 1800);
   };
 
+  const handleCopyMarkdownBadge = (cert: EarnedCertificate) => {
+    const md = buildMarkdownCredentialBadge(cert, window.location.origin);
+    void navigator.clipboard?.writeText(md);
+    setCopiedMarkdown(true);
+    window.setTimeout(() => setCopiedMarkdown(false), 1800);
+  };
+
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60)
       .toString()
@@ -413,6 +432,18 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               <Timer className="w-3.5 h-3.5" />
               <span>Timed Practice Quiz</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('readiness')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'readiness'
+                  ? 'bg-[#09090B] text-white'
+                  : 'text-zinc-700 hover:text-[#09090B]'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" />
+              <span>Readiness Matrix</span>
+            </button>
           </div>
           <button
             type="button"
@@ -438,7 +469,85 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         </div>
       </div>
 
-      {viewMode === 'quiz-drill' ? (
+      {viewMode === 'readiness' ? (
+        <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+            <div>
+              <p className="text-xs font-mono font-semibold text-[#DC2626]">
+                ALL {courses.length} COURSES · CERTIFICATION PREREQUISITE AUDIT
+              </p>
+              <h2 className="font-display text-xl font-bold text-[#09090B]">
+                International Credential Readiness Matrix
+              </h2>
+              <p className="text-xs text-zinc-600">
+                Complete all course lessons, pass the interactive security lab, and score 80%+ on the assessment to mint a QR-verified credential.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-[#09090B] tabular-nums">
+              Unlocked: {earnedCertificates.length} / {courses.length}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {readinessLedger.map((rec) => {
+              const targetCourse = courses.find((c) => c.id === rec.courseId);
+              return (
+                <div
+                  key={rec.courseId}
+                  className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                      <span className="font-bold text-[#DC2626]">{rec.courseCode} · {rec.track}</span>
+                      <span
+                        className={`font-bold tabular-nums ${
+                          rec.certificateEarned ? 'text-emerald-700' : 'text-[#09090B]'
+                        }`}
+                      >
+                        {rec.statusLabel} ({rec.percentComplete}%)
+                      </span>
+                    </div>
+                    <p className="font-display text-sm font-bold text-[#09090B]">{rec.courseTitle}</p>
+                    <p className="text-[11px] font-mono text-zinc-600">
+                      Lessons: {rec.completedLessons}/{rec.totalLessons} · Lab: {rec.labCompleted ? 'PASS' : 'PEND'} · Exam: {rec.examBestScore !== null ? `${rec.examBestScore}%` : '—'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {rec.completedLessons < rec.totalLessons && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCourse(rec.courseId)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-zinc-200 hover:border-[#09090B] rounded-md"
+                      >
+                        Finish Lessons
+                      </button>
+                    )}
+                    {!rec.labCompleted && onOpenLab && targetCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenLab(targetCourse.labId)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-zinc-200 hover:border-[#09090B] rounded-md"
+                      >
+                        Pass Lab
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSelectCourse(rec.courseId);
+                        setViewMode('exams');
+                      }}
+                      className="px-3 py-1 text-[11px] font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-md transition-colors"
+                    >
+                      {rec.certificateEarned ? 'Inspect Credential' : 'Attempt Exam'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : viewMode === 'quiz-drill' ? (
         /* TIMED TRACK QUIZ & DRILL SIMULATOR */
         <section className="space-y-6">
           <div className="bg-white border border-zinc-200 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -802,15 +911,31 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
 
           {/* Credential Progress Checklist or Interactive QR-Signed Certificate Document */}
           {activeCertificate ? (
-            <div className="bg-white border-2 border-[#09090B] rounded-xl overflow-hidden">
-              <div className="h-2.5 bg-[#DC2626]" />
+            <div
+              className={`border-2 rounded-xl overflow-hidden transition-colors ${
+                certTheme === 'obsidian'
+                  ? 'bg-[#0C0C0F] border-zinc-700 text-white'
+                  : certTheme === 'iso'
+                  ? 'bg-[#F8FAFC] border-slate-700 text-[#09090B]'
+                  : 'bg-white border-[#09090B] text-[#09090B]'
+              }`}
+            >
+              <div className={`h-2.5 ${certTheme === 'iso' ? 'bg-slate-900' : 'bg-[#DC2626]'}`} />
               <div className="p-6 sm:p-8 space-y-6">
-                {/* Interactive Certificate Top Bar with Brand Logo, Pass Stamp & Studio Tabs */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 pb-5">
+                {/* Interactive Certificate Top Bar with Brand Logo, Pass Stamp, Edition Switcher & Studio Tabs */}
+                <div
+                  className={`flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b pb-5 ${
+                    certTheme === 'obsidian' ? 'border-zinc-800' : 'border-zinc-200'
+                  }`}
+                >
                   <div className="flex items-center gap-3.5">
                     <RedlineLogoMark className="w-12 h-12 shrink-0" />
                     <div>
-                      <p className="font-display text-lg font-bold text-[#09090B] tracking-tight">
+                      <p
+                        className={`font-display text-lg font-bold tracking-tight ${
+                          certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'
+                        }`}
+                      >
                         REDLINE ACADEMY
                       </p>
                       <p className="text-xs font-mono font-bold text-[#DC2626]">
@@ -819,7 +944,30 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 max-w-full">
+                  <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+                    <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+                      {(
+                        [
+                          { id: 'crimson', label: 'Crimson' },
+                          { id: 'obsidian', label: 'Obsidian' },
+                          { id: 'iso', label: 'ISO Spec' },
+                        ] as const
+                      ).map((ed) => (
+                        <button
+                          key={ed.id}
+                          type="button"
+                          onClick={() => setCertTheme(ed.id)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap shrink-0 ${
+                            certTheme === ed.id
+                              ? 'bg-[#DC2626] text-white'
+                              : 'text-zinc-700 hover:text-[#09090B]'
+                          }`}
+                        >
+                          {ed.label}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="px-3.5 py-2 bg-[#09090B] text-white rounded-lg border-t-4 border-[#DC2626] font-mono text-xs tabular-nums">
                       <span className="font-bold text-emerald-400">
                         {activeCertificate.internationalTier.toUpperCase()}
@@ -855,24 +1003,44 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 </div>
 
                 {certTab === 'preview' && (
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 border-b border-zinc-200 pb-6">
+                  <div
+                    className={`flex flex-col lg:flex-row lg:items-start justify-between gap-6 border-b pb-6 ${
+                      certTheme === 'obsidian' ? 'border-zinc-800' : 'border-zinc-200'
+                    }`}
+                  >
                     <div className="space-y-3 flex-1">
-                      <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+                      <p
+                        className={`text-xs font-mono uppercase tracking-wider ${
+                          certTheme === 'obsidian' ? 'text-zinc-400' : 'text-zinc-500'
+                        }`}
+                      >
                         This International Credential Certifies That
                       </p>
-                      <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#09090B] tracking-tight">
+                      <h2
+                        className={`font-display text-3xl sm:text-4xl font-bold tracking-tight ${
+                          certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'
+                        }`}
+                      >
                         {activeCertificate.recipientName}
                       </h2>
-                      <p className="text-sm text-zinc-600 leading-relaxed max-w-2xl">
+                      <p
+                        className={`text-sm leading-relaxed max-w-2xl ${
+                          certTheme === 'obsidian' ? 'text-zinc-300' : 'text-zinc-600'
+                        }`}
+                      >
                         Has completed all technical curriculum modules, hands-on exploit &amp; defense lab evaluations, and passed the scenario certification examination for{' '}
-                        <span className="font-semibold text-[#09090B]">
+                        <span
+                          className={`font-semibold ${
+                            certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'
+                          }`}
+                        >
                           {activeCertificate.courseTitle}
                         </span>
                         .
                       </p>
 
                       {/* Inline Marks Strip */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-[#09090B]">
                         <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
                           <p className="text-[11px] font-mono text-zinc-500">EXAM MARK</p>
                           <p className="font-display text-lg font-bold text-[#09090B] tabular-nums">
@@ -901,23 +1069,23 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       </div>
 
                       <div className="pt-1 space-y-1 font-mono text-xs">
-                        <p className="text-[#09090B] font-semibold">
+                        <p className={certTheme === 'obsidian' ? 'text-white font-semibold' : 'text-[#09090B] font-semibold'}>
                           VERIFICATION SERIAL: {activeCertificate.credentialId}
                         </p>
                         <p className="text-[#DC2626] font-semibold">
                           DIGITAL SIGNATURE: {activeCertificate.signature}
                         </p>
-                        <p className="text-zinc-600">
+                        <p className={certTheme === 'obsidian' ? 'text-zinc-300' : 'text-zinc-600'}>
                           {activeCertificate.nistNiceRole} · {activeCertificate.iso27001Domain}
                         </p>
-                        <p className="text-zinc-500">
+                        <p className={certTheme === 'obsidian' ? 'text-zinc-400' : 'text-zinc-500'}>
                           Issued {activeCertificate.issuedDate} · Track: {activeCertificate.track} · {activeCertificate.mitreFocus}
                         </p>
                       </div>
                     </div>
 
                     {/* Live Embedded Scannable QR Code Card */}
-                    <div className="bg-[#FAFAFA] border-2 border-[#09090B] rounded-xl p-3.5 flex flex-col items-center justify-center shrink-0 self-start">
+                    <div className="bg-[#FAFAFA] border-2 border-[#09090B] rounded-xl p-3.5 flex flex-col items-center justify-center shrink-0 self-start text-[#09090B]">
                       {qrDataUrl ? (
                         <img
                           src={qrDataUrl}
@@ -937,7 +1105,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 )}
 
                 {certTab === 'marks' && (
-                  <div className="space-y-4 border-b border-zinc-200 pb-6">
+                  <div className="space-y-4 border-b border-zinc-200 pb-6 text-[#09090B]">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-2">
                         <div className="flex items-center justify-between text-xs font-mono">
@@ -976,7 +1144,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         </p>
                       </div>
                     </div>
-                    <p className="text-xs text-zinc-600">
+                    <p className={`text-xs ${certTheme === 'obsidian' ? 'text-zinc-300' : 'text-zinc-600'}`}>
                       Tools &amp; Technical Standards Assessed: {activeCertificate.skills.join(' · ')}
                     </p>
                   </div>
@@ -984,18 +1152,31 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
 
                 {certTab === 'proof' && (
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-6 border-b border-zinc-200 pb-6 items-center">
-                    <div className="md:col-span-8 space-y-2 font-mono text-xs">
-                      <p className="font-bold text-[#09090B]">CRYPTOGRAPHIC BOARD ATTESTATION</p>
-                      <div className="p-4 bg-[#09090B] text-zinc-100 rounded-lg space-y-1.5 overflow-x-auto">
+                    <div className="md:col-span-8 space-y-3 font-mono text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className={`font-bold ${certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'}`}>
+                          CRYPTOGRAPHIC BOARD ATTESTATION
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMarkdownBadge(activeCertificate)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-md"
+                        >
+                          {copiedMarkdown ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedMarkdown ? 'Copied Markdown Badge' : 'Copy GitHub/LinkedIn Badge'}</span>
+                        </button>
+                      </div>
+                      <div className="p-4 bg-[#09090B] border border-zinc-800 text-zinc-100 rounded-lg space-y-1.5 overflow-x-auto">
                         <p>HOLDER       : {activeCertificate.recipientName}</p>
                         <p>CREDENTIAL   : {activeCertificate.credentialId}</p>
                         <p>COURSE       : {activeCertificate.courseCode} — {activeCertificate.courseTitle}</p>
                         <p>MARKS        : EXAM {activeCertificate.examScore}% | COMPOSITE {activeCertificate.compositeMark}% ({activeCertificate.gradeBand}) | PASSED</p>
                         <p className="text-red-400">SIGNATURE    : {activeCertificate.signature}</p>
+                        <p className="text-zinc-400">STANDARDS    : {activeCertificate.nistNiceRole} · {activeCertificate.iso27001Domain}</p>
                         <p className="text-zinc-400">ISSUED DATE  : {activeCertificate.issuedDate}</p>
                       </div>
                     </div>
-                    <div className="md:col-span-4 flex flex-col items-center justify-center p-4 bg-[#FAFAFA] border border-zinc-200 rounded-xl">
+                    <div className="md:col-span-4 flex flex-col items-center justify-center p-4 bg-[#FAFAFA] border border-zinc-200 rounded-xl text-[#09090B]">
                       {qrDataUrl && (
                         <img
                           src={qrDataUrl}
@@ -1011,9 +1192,17 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 )}
 
                 {/* Dual Digital Board Signatures Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-b border-zinc-200 pb-6">
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 gap-6 border-b pb-6 ${
+                    certTheme === 'obsidian' ? 'border-zinc-800 text-white' : 'border-zinc-200 text-[#09090B]'
+                  }`}
+                >
                   <div>
-                    <svg viewBox="0 0 180 42" className="h-9 w-40 text-[#09090B]" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 180 42"
+                      className={`h-9 w-40 ${certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'}`}
+                      aria-hidden="true"
+                    >
                       <path
                         d="M 8 32 Q 26 8, 42 26 T 82 18 T 126 24"
                         fill="none"
@@ -1023,12 +1212,16 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       />
                     </svg>
                     <div className="border-t border-zinc-300 pt-1.5">
-                      <p className="text-xs font-bold text-[#09090B]">Dr. M. Vance</p>
-                      <p className="text-[11px] text-zinc-500">Director of Offensive Research</p>
+                      <p className={`text-xs font-bold ${certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'}`}>Dr. M. Vance</p>
+                      <p className={`text-[11px] ${certTheme === 'obsidian' ? 'text-zinc-400' : 'text-zinc-500'}`}>Director of Offensive Research</p>
                     </div>
                   </div>
                   <div>
-                    <svg viewBox="0 0 180 42" className="h-9 w-40 text-[#09090B]" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 180 42"
+                      className={`h-9 w-40 ${certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'}`}
+                      aria-hidden="true"
+                    >
                       <path
                         d="M 10 28 C 28 6, 48 36, 70 16 S 110 28, 138 14"
                         fill="none"
@@ -1038,8 +1231,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       />
                     </svg>
                     <div className="border-t border-zinc-300 pt-1.5">
-                      <p className="text-xs font-bold text-[#09090B]">E. Sato</p>
-                      <p className="text-[11px] text-zinc-500">Chief Systems &amp; Cryptography Architect</p>
+                      <p className={`text-xs font-bold ${certTheme === 'obsidian' ? 'text-white' : 'text-[#09090B]'}`}>E. Sato</p>
+                      <p className={`text-[11px] ${certTheme === 'obsidian' ? 'text-zinc-400' : 'text-zinc-500'}`}>Chief Systems &amp; Cryptography Architect</p>
                     </div>
                   </div>
                 </div>

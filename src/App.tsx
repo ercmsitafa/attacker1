@@ -285,6 +285,13 @@ export default function App() {
           setProfile((prev) => {
             const merged = {
               ...syncedProfile,
+              preferences: {
+                ...syncedProfile.preferences,
+                terminalVerbosity: prev.preferences.terminalVerbosity,
+                autoVerifyDefense: prev.preferences.autoVerifyDefense,
+                examTimerAlerts: prev.preferences.examTimerAlerts,
+                certificateTheme: prev.preferences.certificateTheme,
+              },
               lmsGoals: prev.lmsGoals || {
                 weeklyGoalHours: 8,
                 targetTrack: 'All',
@@ -512,6 +519,154 @@ export default function App() {
     setRemoteFlagsCaptured(0);
   };
 
+  const handleImportBackup = async (payload: {
+    profile?: Partial<UserProfileData>;
+    progress?: Partial<LearningProgressState>;
+    notes?: StudyNote[];
+  }) => {
+    let activeProfile = profile;
+    if (payload.profile && typeof payload.profile === 'object') {
+      const mergedProfile: UserProfileData = {
+        ...profile,
+        displayName:
+          typeof payload.profile.displayName === 'string' && payload.profile.displayName.trim()
+            ? payload.profile.displayName.trim().slice(0, 100)
+            : profile.displayName,
+        handle:
+          typeof payload.profile.handle === 'string' && payload.profile.handle.trim()
+            ? payload.profile.handle.trim().slice(0, 40)
+            : profile.handle,
+        title:
+          typeof payload.profile.title === 'string'
+            ? payload.profile.title.slice(0, 80)
+            : profile.title,
+        organization:
+          typeof payload.profile.organization === 'string'
+            ? payload.profile.organization.slice(0, 80)
+            : profile.organization,
+        bio:
+          typeof payload.profile.bio === 'string'
+            ? payload.profile.bio.slice(0, 300)
+            : profile.bio,
+        certificateName:
+          typeof payload.profile.certificateName === 'string' && payload.profile.certificateName.trim()
+            ? payload.profile.certificateName.trim().slice(0, 100)
+            : profile.certificateName,
+        avatarPreset: payload.profile.avatarPreset || profile.avatarPreset,
+        preferences: {
+          ...profile.preferences,
+          ...(payload.profile.preferences || {}),
+        },
+        lmsGoals: payload.profile.lmsGoals
+          ? {
+              weeklyGoalHours: Number(payload.profile.lmsGoals.weeklyGoalHours || 8),
+              targetTrack: payload.profile.lmsGoals.targetTrack || 'All',
+              linkedinHandle: payload.profile.lmsGoals.linkedinHandle || '',
+              githubHandle: payload.profile.lmsGoals.githubHandle || '',
+            }
+          : profile.lmsGoals,
+      };
+      activeProfile = mergedProfile;
+      await handleSaveProfile(mergedProfile);
+    }
+
+    if (payload.progress && typeof payload.progress === 'object') {
+      const p = payload.progress;
+      const restoredProgress: LearningProgressState = {
+        completedLessons: Array.from(
+          new Set([
+            ...(progress.completedLessons || []),
+            ...(Array.isArray(p.completedLessons) ? p.completedLessons : []),
+          ])
+        ),
+        completedLabs: Array.from(
+          new Set([
+            ...(progress.completedLabs || []),
+            ...(Array.isArray(p.completedLabs) ? p.completedLabs : []),
+          ])
+        ) as LabType[],
+        examScores: {
+          ...progress.examScores,
+          ...(typeof p.examScores === 'object' && p.examScores ? p.examScores : {}),
+        },
+        activeCourseId:
+          typeof p.activeCourseId === 'string' && p.activeCourseId
+            ? p.activeCourseId
+            : progress.activeCourseId,
+        capturedFlags: Array.from(
+          new Set([
+            ...(progress.capturedFlags || []),
+            ...(Array.isArray(p.capturedFlags) ? p.capturedFlags : []),
+          ])
+        ),
+        solvedChallenges: Array.from(
+          new Set([
+            ...(progress.solvedChallenges || []),
+            ...(Array.isArray(p.solvedChallenges) ? p.solvedChallenges : []),
+          ])
+        ),
+        competitionPoints: Math.max(
+          progress.competitionPoints || 0,
+          typeof p.competitionPoints === 'number' ? p.competitionPoints : 0
+        ),
+        winsCount: Math.max(
+          progress.winsCount || 0,
+          typeof p.winsCount === 'number' ? p.winsCount : 0
+        ),
+        streakDays: Math.max(
+          progress.streakDays || 1,
+          typeof p.streakDays === 'number' ? p.streakDays : 1
+        ),
+        lastActiveDate:
+          typeof p.lastActiveDate === 'string' && p.lastActiveDate
+            ? p.lastActiveDate
+            : progress.lastActiveDate,
+      };
+      setProgress(restoredProgress);
+      localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(restoredProgress));
+      if (authReady && user) {
+        void saveUserProgress(user.uid, restoredProgress).catch(() => {});
+        void syncLeaderboardScore(restoredProgress, activeProfile);
+      }
+    }
+
+    if (Array.isArray(payload.notes) && payload.notes.length > 0) {
+      const mergedMap = new Map<string, StudyNote>();
+      notes.forEach((n) => mergedMap.set(n.id, n));
+      const validImported: StudyNote[] = [];
+      payload.notes.forEach((rawNote) => {
+        if (
+          rawNote &&
+          typeof rawNote.id === 'string' &&
+          typeof rawNote.courseId === 'string' &&
+          typeof rawNote.lessonId === 'string' &&
+          typeof rawNote.content === 'string' &&
+          rawNote.content.trim().length > 0
+        ) {
+          const normalized: StudyNote = {
+            id: rawNote.id,
+            courseId: rawNote.courseId,
+            lessonId: rawNote.lessonId,
+            content: rawNote.content.slice(0, 4000),
+            updatedAt: rawNote.updatedAt || new Date().toISOString(),
+          };
+          mergedMap.set(normalized.id, normalized);
+          validImported.push(normalized);
+        }
+      });
+      const nextNotes = Array.from(mergedMap.values());
+      setNotes(nextNotes);
+      localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(nextNotes));
+      if (authReady && user) {
+        await Promise.all(
+          validImported.map((n) =>
+            saveStudyNote(user.uid, n.courseId, n.lessonId, n.content, n.id).catch(() => {})
+          )
+        );
+      }
+    }
+  };
+
   const handleSaveNote = (
     courseId: string,
     lessonId: string,
@@ -640,7 +795,7 @@ export default function App() {
               remoteFlagsCaptured={flagsDisplayCount}
               onEnterCatalog={() => navigateTo('catalog')}
               onSelectCourse={handleSelectCourse}
-              onOpenRange={(mode) => handleOpenRange(undefined, undefined, mode || 'remote')}
+              onOpenRange={(mode, hostId, cmd) => handleOpenRange(hostId, cmd, mode || 'remote')}
               onOpenLabs={(section) => handleOpenLabsSection(section || 'sandboxes')}
               onOpenPaths={() => navigateTo('paths')}
               onOpenAssessments={() => navigateTo('assessments')}
@@ -678,6 +833,7 @@ export default function App() {
               onDeleteNote={handleDeleteNote}
               onLaunchLab={handleLaunchLab}
               onLaunchExam={handleLaunchExam}
+              onLaunchRange={(hostId, cmd, mode) => handleOpenRange(hostId, cmd, mode || 'remote')}
             />
           )}
 
@@ -686,6 +842,8 @@ export default function App() {
               initialHostId={rangeHostId}
               initialCommand={rangeInitialCmd}
               initialMode={rangeInitialMode}
+              terminalVerbosity={profile.preferences.terminalVerbosity}
+              autoVerifyDefense={profile.preferences.autoVerifyDefense}
               onFlagCaptured={setRemoteFlagsCaptured}
               onFlagsSync={handleFlagsSync}
               onLaunchLocalPairView={(pid, tok) => {
@@ -739,6 +897,7 @@ export default function App() {
               learnerOrganization={profile.organization}
               learnerGithub={profile.lmsGoals?.githubHandle}
               learnerLinkedIn={profile.lmsGoals?.linkedinHandle}
+              initialCertTheme={profile.preferences.certificateTheme}
               onRecordExamScore={handleRecordExamScore}
               onOpenCourse={handleSelectCourse}
               onOpenLab={handleLaunchLab}
@@ -753,6 +912,9 @@ export default function App() {
               earnedCertsCount={earnedCertificates.length}
               remoteFlagsCount={flagsDisplayCount}
               userSignedIn={Boolean(user)}
+              authReady={authReady}
+              onSignIn={() => void handleSignIn()}
+              onSyncLeaderboard={() => syncLeaderboardScore(progress, profile)}
               onSolveChallenge={handleSolveCompetitionChallenge}
               onOpenAssessments={() => navigateTo('assessments')}
               onOpenRange={() => handleOpenRange(undefined, undefined, 'remote')}
@@ -775,6 +937,7 @@ export default function App() {
               onSignIn={() => void handleSignIn()}
               onSignOut={() => void handleSignOut()}
               onSaveProfile={handleSaveProfile}
+              onImportBackup={handleImportBackup}
               onResetLocalProgress={handleResetLocalProgress}
               onOpenAssessments={(cid) => {
                 if (cid) setAssessmentCourseId(cid);

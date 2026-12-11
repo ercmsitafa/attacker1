@@ -4,12 +4,14 @@ import {
   Award,
   Cpu,
   Globe,
+  Play,
   Radar,
   ShieldCheck,
   Smartphone,
   Terminal,
 } from 'lucide-react';
 import { Course, LearningProgressState } from '../types/curriculum';
+import { computeCourseCompletion } from '../utils/courseProgress';
 
 interface WelcomePageProps {
   courses: Course[];
@@ -18,12 +20,54 @@ interface WelcomePageProps {
   remoteFlagsCaptured: number;
   onEnterCatalog: () => void;
   onSelectCourse: (courseId: string) => void;
-  onOpenRange: (initialMode?: 'remote' | 'compiler' | 'device-bridge') => void;
+  onOpenRange: (
+    initialMode?: 'remote' | 'compiler' | 'device-bridge',
+    hostId?: string,
+    initialCmd?: string
+  ) => void;
   onOpenLabs: (initialSection?: 'sandboxes' | 'intel') => void;
   onOpenPaths: () => void;
   onOpenAssessments: () => void;
   onOpenCompetitions?: () => void;
 }
+
+const HOME_RANGE_PRESETS: {
+  hostId: string;
+  label: string;
+  cmd: string;
+  summary: string;
+}[] = [
+  {
+    hostId: 'corp-web-01',
+    label: 'Web JWT & SUID Audit',
+    cmd: 'linpeas && mitre-map',
+    summary: 'Scan SUID vectors, alg=none JWT verifier holes, and ATT&CK chains.',
+  },
+  {
+    hostId: 'ad-dc-01',
+    label: 'AD Kerberoast & ACL Graph',
+    cmd: 'kerberoast && bloodhound',
+    summary: 'Enumerate RC4 SPN service tickets and WriteDacl escalation paths.',
+  },
+  {
+    hostId: 'llm-rag-api',
+    label: 'MCP & RAG Agent Integrity',
+    cmd: 'audit-mcp && verify-defense',
+    summary: 'Inspect poisoned MCP tool schemas, SSRF boundaries, and mitigation status.',
+  },
+  {
+    hostId: 'edr-win-07',
+    label: 'Kernel eBPF, YARA & EDR',
+    cmd: 'ebpf-trace && yara /opt/malware/beacon.bin',
+    summary: 'Trace kernel LSM hooks, QueueUserAPC telemetry, and XOR beacon YARA rules.',
+  },
+  {
+    hostId: 'fin-vault-02',
+    label: 'PQC TLS & Defacement Check',
+    cmd: 'pqc-check && defacement-audit',
+    summary: 'Verify X25519+ML-KEM-768 hybrid handshake and web-root SHA-256 hashes.',
+  },
+];
 
 const FRONTIER_ROLE_TRACKS: {
   role: string;
@@ -79,8 +123,53 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   const [hwImgError, setHwImgError] = useState(false);
   const [aiImgError, setAiImgError] = useState(false);
 
+  const [quickHostId, setQuickHostId] = useState<string>(HOME_RANGE_PRESETS[0].hostId);
+  const [quickCmd, setQuickCmd] = useState<string>(HOME_RANGE_PRESETS[0].cmd);
+  const [quickOutput, setQuickOutput] = useState<string>(
+    'Select a preset target or type any C++20 range command (e.g. linpeas && mitre-map, sha256sum README.txt, pqc-check) to execute live.'
+  );
+  const [quickMs, setQuickMs] = useState<number | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+
   const activeCourse =
     courses.find((c) => c.id === progress.activeCourseId) || courses[0];
+  const activeSummary = computeCourseCompletion(activeCourse, progress);
+  const totalCerts = courses.filter((c) => computeCourseCompletion(c, progress).certificateEarned).length;
+
+  const executeHomeRangeCommand = async (hostId = quickHostId, command = quickCmd) => {
+    const trimmed = command.trim();
+    if (!trimmed) return;
+    setQuickBusy(true);
+    try {
+      const res = await fetch('/api/range/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'home_quick_ops',
+          hostId,
+          command: trimmed,
+        }),
+      });
+      const data = (await res.json()) as {
+        stdout?: string;
+        stderr?: string;
+        engineDurationMs?: number;
+        error?: string;
+      };
+      if (typeof data.engineDurationMs === 'number') {
+        setQuickMs(Number(data.engineDurationMs.toFixed(3)));
+      }
+      if (!res.ok || data.error) {
+        setQuickOutput(data.error || 'Execution error');
+      } else {
+        setQuickOutput((data.stdout || data.stderr || '(no output)').trimEnd());
+      }
+    } catch (err) {
+      setQuickOutput(err instanceof Error ? err.message : 'Unable to reach C++20 range backend.');
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   return (
     <div className="py-6 sm:py-8 lg:py-12 space-y-10 sm:space-y-14">
@@ -220,8 +309,145 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Your Verified Progress</p>
             <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
-              {progress.completedLessons.length} Lessons · {remoteFlagsCaptured} Flags
+              {progress.completedLessons.length} Lessons · {remoteFlagsCaptured} Flags · {totalCerts} Certs
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2B. Live C++20 Cyber Command Launcher & Active Learning Loop */}
+      <section aria-labelledby="home-live-ops-heading" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-3">
+            <p className="text-xs font-mono font-semibold text-[#DC2626]">
+              ACTIVE LEARNING LOOP · {activeCourse.code}
+            </p>
+            <h2
+              id="home-live-ops-heading"
+              className="font-display text-xl sm:text-2xl font-bold text-[#09090B] tracking-tight"
+            >
+              {activeCourse.title}
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+              {activeCourse.subtitle}
+            </p>
+
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-zinc-600">
+                  Lessons {activeSummary.completedLessonsCount}/{activeSummary.totalLessonsCount} · Lab{' '}
+                  {activeSummary.labCompleted ? 'PASS' : 'PEND'} · Exam{' '}
+                  {activeSummary.examBestScore !== null ? `${activeSummary.examBestScore}%` : 'PEND'}
+                </span>
+                <span className="font-bold text-[#09090B] tabular-nums">
+                  {activeSummary.percentComplete}%
+                </span>
+              </div>
+              <div className="h-2 bg-zinc-100 rounded-full overflow-hidden border border-zinc-200">
+                <div
+                  className="h-full bg-[#DC2626] transition-all duration-300"
+                  style={{ width: `${activeSummary.percentComplete}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => onSelectCourse(activeCourse.id)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
+            >
+              <span>Resume Course</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenRange('compiler')}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#09090B] bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 rounded-lg transition-colors"
+            >
+              <Cpu className="w-3.5 h-3.5 text-[#DC2626]" />
+              <span>C++20 / Rust / Go Lab</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 bg-[#09090B] text-white border border-zinc-800 rounded-xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+            <div>
+              <p className="text-xs font-mono font-bold text-[#DC2626]">
+                NATIVE C++20 LIVE CYBER-RANGE DISPATCHER
+              </p>
+              <p className="text-xs text-zinc-400">
+                Run real offensive/defensive audits directly against isolated Linux/AD/AI hosts in sub-millisecond time.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenRange('remote', quickHostId, quickCmd)}
+              className="px-3 py-1.5 text-xs font-semibold bg-zinc-800 hover:bg-[#DC2626] text-white rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              Open Full Terminal
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {HOME_RANGE_PRESETS.map((preset) => {
+              const selected = quickHostId === preset.hostId && quickCmd === preset.cmd;
+              return (
+                <button
+                  key={preset.hostId}
+                  type="button"
+                  onClick={() => {
+                    setQuickHostId(preset.hostId);
+                    setQuickCmd(preset.cmd);
+                    void executeHomeRangeCommand(preset.hostId, preset.cmd);
+                  }}
+                  className={`px-2.5 py-1.5 text-[11px] font-mono rounded-md border transition-colors ${
+                    selected
+                      ? 'bg-[#DC2626] border-[#DC2626] text-white font-semibold'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                  }`}
+                >
+                  {preset.hostId}: {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void executeHomeRangeCommand();
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              aria-label="Quick C++20 range command"
+              type="text"
+              value={quickCmd}
+              onChange={(e) => setQuickCmd(e.target.value)}
+              placeholder="e.g. linpeas && mitre-map && verify-defense"
+              className="flex-1 px-3 py-2 text-xs font-mono bg-zinc-900 border border-zinc-700 rounded-lg text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#DC2626]"
+            />
+            <button
+              type="submit"
+              disabled={quickBusy}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{quickBusy ? 'Executing...' : 'Run C++20 Drill'}</span>
+            </button>
+          </form>
+
+          <div className="bg-black border border-zinc-800 rounded-lg p-3.5 font-mono text-[11px] text-zinc-200 max-h-44 overflow-y-auto">
+            <div className="flex items-center justify-between text-zinc-500 border-b border-zinc-800 pb-1.5 mb-2">
+              <span>operator@{quickHostId}$ {quickCmd}</span>
+              <span className="tabular-nums">
+                {quickMs !== null ? `C++20 Engine: ${quickMs} ms` : 'Daemon Warm'}
+              </span>
+            </div>
+            <pre className="whitespace-pre-wrap break-words leading-relaxed">{quickOutput}</pre>
           </div>
         </div>
       </section>

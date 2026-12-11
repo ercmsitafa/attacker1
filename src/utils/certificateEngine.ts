@@ -1,6 +1,12 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Course, CourseTrack, LearningProgressState, SkillPath } from '../types/curriculum';
+import {
+  CertificateTheme,
+  Course,
+  CourseTrack,
+  LearningProgressState,
+  SkillPath,
+} from '../types/curriculum';
 import { computeCourseCompletion } from './courseProgress';
 
 export interface EarnedCertificate {
@@ -154,6 +160,14 @@ export function computeCredentialSignature(
 export function buildVerificationUrl(origin: string, cert: EarnedCertificate): string {
   const base = origin.replace(/\/+$/, '');
   return `${base}/?verify=${encodeURIComponent(cert.credentialId)}&sig=${encodeURIComponent(cert.signature)}`;
+}
+
+export function buildMarkdownCredentialBadge(
+  cert: EarnedCertificate,
+  origin = typeof window !== 'undefined' ? window.location.origin : 'https://redline.academy'
+): string {
+  const verifyUrl = buildVerificationUrl(origin, cert);
+  return `[![Redline Academy ${cert.courseCode} Certified (${cert.compositeMark}% ${cert.gradeBand})](https://img.shields.io/badge/Redline_Academy-${encodeURIComponent(cert.courseCode)}_PASSED_${cert.compositeMark}%25-DC2626?style=for-the-badge)](${verifyUrl})`;
 }
 
 export function buildEarnedCertificates(
@@ -342,7 +356,10 @@ export async function generateQrDataUrl(
   });
 }
 
-export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<void> {
+export async function exportCertificateToPdf(
+  cert: EarnedCertificate,
+  theme: CertificateTheme = 'crimson'
+): Promise<void> {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'pt',
@@ -351,23 +368,37 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
 
   const w = doc.internal.pageSize.getWidth(); // ~841.89
   const h = doc.internal.pageSize.getHeight(); // ~595.28
+  const isObsidian = theme === 'obsidian';
+  const isIso = theme === 'iso';
 
-  // Crisp paper background & architectural frame
-  doc.setFillColor(255, 255, 255);
+  // Background fill per edition
+  if (isObsidian) {
+    doc.setFillColor(12, 12, 15);
+  } else if (isIso) {
+    doc.setFillColor(248, 250, 252);
+  } else {
+    doc.setFillColor(255, 255, 255);
+  }
   doc.rect(0, 0, w, h, 'F');
 
-  // Outer heavy obsidian frame
-  doc.setDrawColor(9, 9, 11);
+  // Outer architectural frame
+  if (isObsidian) {
+    doc.setDrawColor(63, 63, 70);
+  } else if (isIso) {
+    doc.setDrawColor(51, 65, 85);
+  } else {
+    doc.setDrawColor(9, 9, 11);
+  }
   doc.setLineWidth(6);
   doc.rect(24, 24, w - 48, h - 48);
 
-  // Inner subtle zinc frame
-  doc.setDrawColor(228, 228, 231);
+  // Inner subtle frame
+  doc.setDrawColor(isObsidian ? 39 : 228, isObsidian ? 39 : 228, isObsidian ? 42 : 231);
   doc.setLineWidth(1.2);
   doc.rect(36, 36, w - 72, h - 72);
 
-  // Top Crimson Ribbon
-  doc.setFillColor(220, 38, 38);
+  // Top Ribbon
+  doc.setFillColor(isIso ? 15 : 220, isIso ? 23 : 38, isIso ? 42 : 38);
   doc.rect(36, 36, w - 72, 10, 'F');
 
   // Vector Shield Emblem on Top Left
@@ -381,18 +412,18 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.text('R', 80, 92);
 
   // Top Header Branding
-  doc.setTextColor(9, 9, 11);
+  doc.setTextColor(isObsidian ? 255 : 9, isObsidian ? 255 : 9, isObsidian ? 255 : 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.text('REDLINE ACADEMY', 124, 84);
 
-  doc.setTextColor(220, 38, 38);
+  doc.setTextColor(isObsidian ? 248 : 220, isObsidian ? 113 : 38, isObsidian ? 113 : 38);
   doc.setFont('courier', 'bold');
   doc.setFontSize(10.5);
   doc.text(`OFFICIAL CYBERSECURITY ENGINEERING CREDENTIAL · ${cert.courseCode}`, 124, 104);
 
   // Top-right Issued + PASSED Badge
-  doc.setFillColor(9, 9, 11);
+  doc.setFillColor(isObsidian ? 24 : 9, isObsidian ? 24 : 9, isObsidian ? 27 : 11);
   doc.rect(w - 278, 64, 214, 52, 'F');
   doc.setFillColor(cert.honors ? 220 : 16, cert.honors ? 38 : 185, cert.honors ? 38 : 129);
   doc.rect(w - 278, 64, 214, 6, 'F');
@@ -405,24 +436,24 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.text(`MARK: ${cert.compositeMark}% (${cert.gradeBand}) · ${cert.cpeCredits} CPE (${cert.ceuCredits} CEU)`, w - 268, 102);
 
   // Divider
-  doc.setDrawColor(228, 228, 231);
+  doc.setDrawColor(isObsidian ? 63 : 228, isObsidian ? 63 : 228, isObsidian ? 70 : 231);
   doc.setLineWidth(1);
   doc.line(64, 128, w - 64, 128);
 
   // Attestation Copy
-  doc.setTextColor(82, 82, 91);
+  doc.setTextColor(isObsidian ? 161 : 82, isObsidian ? 161 : 82, isObsidian ? 170 : 91);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.text('THIS INTERNATIONAL CREDENTIAL CERTIFIES THAT', 64, 160);
 
   // Recipient Name
-  doc.setTextColor(9, 9, 11);
+  doc.setTextColor(isObsidian ? 255 : 9, isObsidian ? 255 : 9, isObsidian ? 255 : 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(34);
   doc.text(cert.recipientName, 64, 202, { maxWidth: w - 128 });
 
   // Description
-  doc.setTextColor(82, 82, 91);
+  doc.setTextColor(isObsidian ? 161 : 82, isObsidian ? 161 : 82, isObsidian ? 170 : 91);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.text(
@@ -433,13 +464,13 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   );
 
   // Course Title
-  doc.setTextColor(9, 9, 11);
+  doc.setTextColor(isObsidian ? 255 : 9, isObsidian ? 255 : 9, isObsidian ? 255 : 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
   doc.text(cert.courseTitle, 64, 280, { maxWidth: w - 140 });
 
   // Marks & International Standards Spec Strip
-  doc.setTextColor(82, 82, 91);
+  doc.setTextColor(isObsidian ? 212 : 82, isObsidian ? 212 : 82, isObsidian ? 216 : 91);
   doc.setFont('courier', 'bold');
   doc.setFontSize(9.2);
   doc.text(
@@ -463,16 +494,16 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   );
 
   // Cryptographic Signature & Verification Metadata Box
-  doc.setFillColor(250, 250, 250);
-  doc.setDrawColor(228, 228, 231);
+  doc.setFillColor(isObsidian ? 24 : 250, isObsidian ? 24 : 250, isObsidian ? 27 : 250);
+  doc.setDrawColor(isObsidian ? 63 : 228, isObsidian ? 63 : 228, isObsidian ? 70 : 231);
   doc.rect(64, 376, w - 280, 62, 'FD');
-  doc.setTextColor(9, 9, 11);
+  doc.setTextColor(isObsidian ? 255 : 9, isObsidian ? 255 : 9, isObsidian ? 255 : 11);
   doc.setFont('courier', 'bold');
   doc.setFontSize(9.5);
   doc.text(`CREDENTIAL SERIAL : ${cert.credentialId}`, 78, 398);
-  doc.setTextColor(220, 38, 38);
+  doc.setTextColor(isObsidian ? 248 : 220, isObsidian ? 113 : 38, isObsidian ? 113 : 38);
   doc.text(`DIGITAL SIGNATURE : ${cert.signature}`, 78, 416);
-  doc.setTextColor(22, 101, 52);
+  doc.setTextColor(isObsidian ? 74 : 22, isObsidian ? 222 : 101, isObsidian ? 128 : 52);
   doc.text(`FINAL VERDICT     : PASSED (${cert.compositeMark}% · GRADE ${cert.gradeBand})`, 78, 431);
 
   // Dual Cursive Vector Ink Signatures on Bottom Left & Center
@@ -546,7 +577,8 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
 
 export function renderCertificateToPngDataUrl(
   cert: EarnedCertificate,
-  qrImage?: HTMLImageElement
+  qrImage?: HTMLImageElement,
+  theme: CertificateTheme = 'crimson'
 ): string {
   const canvas = document.createElement('canvas');
   canvas.width = 1400;
@@ -554,24 +586,27 @@ export function renderCertificateToPngDataUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  // Clean architectural white canvas with crisp black and crimson accents
-  ctx.fillStyle = '#FFFFFF';
+  const isObsidian = theme === 'obsidian';
+  const isIso = theme === 'iso';
+
+  // Background fill per edition
+  ctx.fillStyle = isObsidian ? '#0C0C0F' : isIso ? '#F8FAFC' : '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.strokeStyle = '#09090B';
+  ctx.strokeStyle = isObsidian ? '#3F3F46' : isIso ? '#334155' : '#09090B';
   ctx.lineWidth = 10;
   ctx.strokeRect(36, 36, canvas.width - 72, canvas.height - 72);
 
-  ctx.strokeStyle = '#E4E4E7';
+  ctx.strokeStyle = isObsidian ? '#27272A' : '#E4E4E7';
   ctx.lineWidth = 2;
   ctx.strokeRect(56, 56, canvas.width - 112, canvas.height - 112);
 
-  // Top crimson bar
-  ctx.fillStyle = '#DC2626';
+  // Top ribbon bar
+  ctx.fillStyle = isIso ? '#0F172A' : '#DC2626';
   ctx.fillRect(56, 56, canvas.width - 112, 16);
 
   // Redline Academy Shield Emblem on Top Left
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#18181B' : '#09090B';
   ctx.fillRect(100, 100, 74, 82);
   ctx.fillStyle = '#DC2626';
   ctx.fillRect(112, 164, 50, 8);
@@ -580,16 +615,16 @@ export function renderCertificateToPngDataUrl(
   ctx.fillText('R', 122, 152);
 
   // Header branding
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
   ctx.font = 'bold 30px sans-serif';
   ctx.fillText('REDLINE ACADEMY', 194, 134);
 
-  ctx.fillStyle = '#DC2626';
+  ctx.fillStyle = isObsidian ? '#F87171' : '#DC2626';
   ctx.font = 'bold 18px monospace';
   ctx.fillText(`TECHNICAL CREDENTIAL · ${cert.courseCode}`, 194, 170);
 
   // Top-right PASSED Stamp Box
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#18181B' : '#09090B';
   ctx.fillRect(960, 100, 340, 82);
   ctx.fillStyle = cert.honors ? '#DC2626' : '#10B981';
   ctx.fillRect(960, 100, 340, 9);
@@ -601,31 +636,31 @@ export function renderCertificateToPngDataUrl(
   ctx.fillText(`FINAL MARK: ${cert.compositeMark}% (${cert.gradeBand})`, 984, 168);
 
   // Divider
-  ctx.strokeStyle = '#E4E4E7';
+  ctx.strokeStyle = isObsidian ? '#3F3F46' : '#E4E4E7';
   ctx.beginPath();
   ctx.moveTo(100, 210);
   ctx.lineTo(1300, 210);
   ctx.stroke();
 
   // Body
-  ctx.fillStyle = '#52525B';
+  ctx.fillStyle = isObsidian ? '#A1A1AA' : '#52525B';
   ctx.font = '22px sans-serif';
   ctx.fillText('THIS CERTIFIES THAT', 100, 274);
 
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
   ctx.font = 'bold 56px sans-serif';
   ctx.fillText(cert.recipientName, 100, 346);
 
-  ctx.fillStyle = '#52525B';
+  ctx.fillStyle = isObsidian ? '#A1A1AA' : '#52525B';
   ctx.font = '21px sans-serif';
   ctx.fillText('HAS SUCCESSFULLY COMPLETED ALL TECHNICAL MODULES, HANDS-ON LABS,', 100, 412);
   ctx.fillText('AND SCENARIO-BASED CERTIFICATION EXAMINATIONS FOR', 100, 444);
 
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
   ctx.font = 'bold 34px sans-serif';
   ctx.fillText(cert.courseTitle, 100, 512);
 
-  ctx.fillStyle = '#52525B';
+  ctx.fillStyle = isObsidian ? '#D4D4D8' : '#52525B';
   ctx.font = 'bold 18px monospace';
   ctx.fillText(
     `EXAM: ${cert.examScore}%  ·  LAB: ${cert.labPassed ? '100% PASS' : 'PENDING'}  ·  LESSONS: ${cert.lessonsCompletedCount}/${cert.lessonsTotalCount}  ·  COMPOSITE: ${cert.compositeMark}% (${cert.gradeBand})`,
@@ -636,21 +671,21 @@ export function renderCertificateToPngDataUrl(
   ctx.fillText(`Track: ${cert.track}  ·  ${cert.durationHours} hrs  ·  Tools: ${cert.skills.slice(0, 4).join(' · ')}`, 100, 602);
 
   // Verification Metadata Box
-  ctx.fillStyle = '#FAFAFA';
+  ctx.fillStyle = isObsidian ? '#18181B' : '#FAFAFA';
   ctx.fillRect(100, 636, 930, 104);
-  ctx.strokeStyle = '#E4E4E7';
+  ctx.strokeStyle = isObsidian ? '#3F3F46' : '#E4E4E7';
   ctx.strokeRect(100, 636, 930, 104);
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
   ctx.font = 'bold 18px monospace';
   ctx.fillText(`VERIFICATION ID   : ${cert.credentialId}`, 124, 674);
-  ctx.fillStyle = '#DC2626';
+  ctx.fillStyle = isObsidian ? '#F87171' : '#DC2626';
   ctx.font = 'bold 16px monospace';
   ctx.fillText(`DIGITAL SIGNATURE : ${cert.signature}`, 124, 704);
-  ctx.fillStyle = '#166534';
+  ctx.fillStyle = isObsidian ? '#4ADE80' : '#166534';
   ctx.fillText(`ASSESSMENT VERDICT: PASSED (${cert.compositeMark}% · GRADE ${cert.gradeBand})`, 124, 728);
 
   // Dual Cursive Board Signature Lines
-  ctx.strokeStyle = '#09090B';
+  ctx.strokeStyle = isObsidian ? '#F4F4F5' : '#09090B';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(110, 815);
@@ -662,7 +697,7 @@ export function renderCertificateToPngDataUrl(
   ctx.bezierCurveTo(490, 785, 520, 830, 580, 802);
   ctx.stroke();
 
-  ctx.strokeStyle = '#A1A1AA';
+  ctx.strokeStyle = isObsidian ? '#52525B' : '#A1A1AA';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(100, 835);
@@ -671,18 +706,20 @@ export function renderCertificateToPngDataUrl(
   ctx.lineTo(760, 835);
   ctx.stroke();
 
-  ctx.fillStyle = '#09090B';
+  ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
   ctx.font = 'bold 17px sans-serif';
   ctx.fillText('Dr. M. Vance — Director of Offensive Research', 100, 864);
   ctx.fillText('E. Sato — Chief Systems Architect', 450, 864);
 
   // Bottom-Right Verified Seal + Scannable QR Code
   if (qrImage) {
-    ctx.strokeStyle = '#09090B';
+    ctx.strokeStyle = isObsidian ? '#52525B' : '#09090B';
     ctx.lineWidth = 3;
     ctx.strokeRect(1080, 636, 220, 260);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(1090, 646, 200, 200);
     ctx.drawImage(qrImage, 1095, 650, 190, 190);
-    ctx.fillStyle = '#09090B';
+    ctx.fillStyle = isObsidian ? '#FFFFFF' : '#09090B';
     ctx.font = 'bold 14px monospace';
     ctx.fillText('SCAN QR TO VERIFY', 1110, 878);
   } else {
@@ -702,7 +739,10 @@ export function renderCertificateToPngDataUrl(
   return canvas.toDataURL('image/png');
 }
 
-export async function renderCertificatePngWithQr(cert: EarnedCertificate): Promise<string> {
+export async function renderCertificatePngWithQr(
+  cert: EarnedCertificate,
+  theme: CertificateTheme = 'crimson'
+): Promise<string> {
   try {
     const qrDataUrl = await generateQrDataUrl(cert);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -711,9 +751,9 @@ export async function renderCertificatePngWithQr(cert: EarnedCertificate): Promi
       i.onerror = reject;
       i.src = qrDataUrl;
     });
-    return renderCertificateToPngDataUrl(cert, img);
+    return renderCertificateToPngDataUrl(cert, img, theme);
   } catch {
-    return renderCertificateToPngDataUrl(cert);
+    return renderCertificateToPngDataUrl(cert, undefined, theme);
   }
 }
 

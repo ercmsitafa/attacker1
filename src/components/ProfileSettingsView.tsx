@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Cpu,
   Download,
   ExternalLink,
   FileText,
@@ -15,10 +16,12 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
+  Upload,
   User as UserIcon,
 } from 'lucide-react';
 import {
   AvatarPreset,
+  CertificateTheme,
   Course,
   CourseTrack,
   LearningProgressState,
@@ -53,6 +56,11 @@ interface ProfileSettingsViewProps {
   onSignIn: () => void;
   onSignOut: () => void;
   onSaveProfile: (nextProfile: UserProfileData) => Promise<void> | void;
+  onImportBackup?: (payload: {
+    profile?: Partial<UserProfileData>;
+    progress?: Partial<LearningProgressState>;
+    notes?: StudyNote[];
+  }) => Promise<void> | void;
   onResetLocalProgress: () => void;
   onOpenAssessments: (courseId?: string) => void;
   onOpenCompetitions: () => void;
@@ -94,6 +102,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   onSignIn,
   onSignOut,
   onSaveProfile,
+  onImportBackup,
   onResetLocalProgress,
   onOpenAssessments,
   onOpenCompetitions,
@@ -109,7 +118,18 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'certified' | 'in-progress'>('all');
   const [noteQuery, setNoteQuery] = useState('');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [cryptoCheckResult, setCryptoCheckResult] = useState<{
+    webCrypto: boolean;
+    aesGcm: boolean;
+    webUsb: boolean;
+    webSerial: boolean;
+    webBluetooth: boolean;
+    storageKb: string;
+    keyFingerprint: string;
+  } | null>(null);
 
   useEffect(() => {
     setDraft(profile);
@@ -238,7 +258,10 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
     }
   };
 
-  const handleTogglePref = async (key: keyof UserPreferences, val: boolean | '1x' | '2x') => {
+  const handleTogglePref = async (
+    key: keyof UserPreferences,
+    val: boolean | '1x' | '2x' | 'compact' | 'forensic' | CertificateTheme
+  ) => {
     const next: UserProfileData = {
       ...draft,
       preferences: {
@@ -250,6 +273,95 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
     await onSaveProfile(next);
     setSavedBanner('Workspace preferences updated.');
   };
+
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setRestoreError(null);
+    setSavedBanner(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        profile?: Partial<UserProfileData>;
+        progress?: Partial<LearningProgressState>;
+        notes?: StudyNote[];
+      };
+      if (!parsed || typeof parsed !== 'object' || (!parsed.profile && !parsed.progress)) {
+        throw new Error('Invalid Redline Academy JSON backup format.');
+      }
+      if (onImportBackup) {
+        await onImportBackup(parsed);
+      }
+      setSavedBanner(`Restored workspace backup from "${file.name}".`);
+    } catch (err) {
+      setRestoreError(err instanceof Error ? err.message : 'Unable to parse backup JSON.');
+    }
+  };
+
+  const runRuntimeSecuritySelfCheck = async () => {
+    const webCrypto = typeof crypto !== 'undefined' && Boolean(crypto.subtle);
+    let aesGcm = false;
+    let keyFingerprint = 'Unavailable';
+    if (webCrypto) {
+      try {
+        const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+        const raw = await crypto.subtle.exportKey('raw', key);
+        const digest = await crypto.subtle.digest('SHA-256', raw);
+        const hex = Array.from(new Uint8Array(digest))
+          .slice(0, 8)
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('')
+          .toUpperCase();
+        aesGcm = true;
+        keyFingerprint = `SHA256-${hex}`;
+      } catch {
+        aesGcm = false;
+      }
+    }
+    let totalBytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('redline_')) {
+          totalBytes += k.length + (localStorage.getItem(k)?.length || 0);
+        }
+      }
+    } catch {
+      totalBytes = 0;
+    }
+    const nav = navigator as Navigator & {
+      usb?: unknown;
+      serial?: unknown;
+      bluetooth?: unknown;
+    };
+    setCryptoCheckResult({
+      webCrypto,
+      aesGcm,
+      webUsb: Boolean(nav.usb),
+      webSerial: Boolean(nav.serial),
+      webBluetooth: Boolean(nav.bluetooth),
+      storageKb: `${(totalBytes / 1024).toFixed(1)} KB`,
+      keyFingerprint,
+    });
+  };
+
+  const adaptiveSprintQueue = useMemo(() => {
+    const goalTrack = draft.lmsGoals?.targetTrack || 'All';
+    return courses
+      .map((c) => ({
+        course: c,
+        summary: computeCourseCompletion(c, progress),
+      }))
+      .filter((item) => !item.summary.certificateEarned)
+      .sort((a, b) => {
+        const aBoost = goalTrack !== 'All' && a.course.track === goalTrack ? 1 : 0;
+        const bBoost = goalTrack !== 'All' && b.course.track === goalTrack ? 1 : 0;
+        if (aBoost !== bBoost) return bBoost - aBoost;
+        return b.summary.percentComplete - a.summary.percentComplete;
+      })
+      .slice(0, 4);
+  }, [courses, draft.lmsGoals?.targetTrack, progress]);
 
   const handleExportJsonBackup = () => {
     const backup = {
@@ -376,6 +488,12 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
         <div className="p-3.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs text-emerald-950 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>{savedBanner}</span>
+        </div>
+      )}
+
+      {restoreError && (
+        <div className="p-3.5 rounded-lg border border-red-300 bg-red-50 text-xs text-red-950">
+          {restoreError}
         </div>
       )}
 
@@ -869,6 +987,71 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
             </div>
           </section>
 
+          {/* Adaptive Learning Sprint Planner */}
+          <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 pb-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#09090B]">
+                  Priority Study Sprint Queue ({adaptiveSprintQueue.length} Next Milestones)
+                </h2>
+                <p className="text-xs text-zinc-600">
+                  Prioritized around your {draft.lmsGoals?.targetTrack || 'All'} focus track and {draft.lmsGoals?.weeklyGoalHours || 8} hrs/week study cadence.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                Est. Next Cert: ~{Math.max(1, Math.ceil((adaptiveSprintQueue[0]?.course.durationHours || 8) / (draft.lmsGoals?.weeklyGoalHours || 8)))} wk
+              </span>
+            </div>
+
+            {adaptiveSprintQueue.length === 0 ? (
+              <div className="p-5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-medium">
+                All {courses.length} curriculum credentials completed. Export your International Transcript PDF or compete in Live Season 1 CTF challenges.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {adaptiveSprintQueue.map(({ course: c, summary: s }) => {
+                  const missingStep =
+                    s.completedLessonsCount < s.totalLessonsCount
+                      ? `${s.totalLessonsCount - s.completedLessonsCount} lessons left`
+                      : !s.labCompleted
+                      ? 'Pass interactive lab'
+                      : 'Pass final exam (80%+)';
+                  return (
+                    <div
+                      key={c.id}
+                      className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                          <span className="font-bold text-[#DC2626]">{c.code} · {c.track}</span>
+                          <span className="font-bold text-[#09090B] tabular-nums">{s.percentComplete}%</span>
+                        </div>
+                        <p className="font-display text-sm font-bold text-[#09090B]">{c.title}</p>
+                        <p className="text-xs text-zinc-600">Next milestone: <span className="font-semibold text-[#09090B]">{missingStep}</span> · {c.durationHours} hrs</p>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCourse(c.id)}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors"
+                        >
+                          Open Course
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenAssessments(c.id)}
+                          className="px-3 py-1.5 text-xs font-semibold text-[#09090B] bg-white border border-zinc-200 hover:border-[#09090B] rounded-lg transition-colors"
+                        >
+                          Go to Exam
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* 10-Track Domain Mastery Matrix */}
           <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 pb-3">
@@ -1218,6 +1401,26 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 <span>Export Full JSON Progress Backup</span>
               </button>
 
+              {onImportBackup && (
+                <>
+                  <input
+                    ref={backupFileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={(e) => void handleRestoreBackupFile(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => backupFileInputRef.current?.click()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#09090B] bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 rounded-lg transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Restore JSON Progress Backup</span>
+                  </button>
+                </>
+              )}
+
               {!confirmReset ? (
                 <button
                   type="button"
@@ -1399,6 +1602,154 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 {draft.preferences.emailDigest ? 'SUBSCRIBED' : 'OFF'}
               </button>
             </div>
+
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="font-display text-sm font-bold text-[#09090B]">
+                  C++20 Cyber-Range Terminal Output Detail
+                </p>
+                <p className="text-xs text-zinc-600">
+                  Choose full forensic timing telemetry or streamlined terminal metadata in Remote Computers.
+                </p>
+              </div>
+              <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0">
+                {(['forensic', 'compact'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => void handleTogglePref('terminalVerbosity', mode)}
+                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-md capitalize ${
+                      (draft.preferences.terminalVerbosity || 'forensic') === mode
+                        ? 'bg-[#09090B] text-white'
+                        : 'text-zinc-700'
+                    }`}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="font-display text-sm font-bold text-[#09090B]">
+                  Auto-Verify Defense Reminder After Patch
+                </p>
+                <p className="text-xs text-zinc-600">
+                  Automatically prompt for defense validation checks whenever a remediation patch runs on a range host.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.preferences.autoVerifyDefense !== false}
+                onClick={() =>
+                  void handleTogglePref(
+                    'autoVerifyDefense',
+                    !(draft.preferences.autoVerifyDefense !== false)
+                  )
+                }
+                className={`px-4 py-1.5 text-xs font-mono font-bold rounded-lg border transition-colors ${
+                  draft.preferences.autoVerifyDefense !== false
+                    ? 'bg-[#09090B] border-[#09090B] text-white'
+                    : 'bg-zinc-100 border-zinc-300 text-zinc-600'
+                }`}
+              >
+                {draft.preferences.autoVerifyDefense !== false ? 'ENABLED' : 'MANUAL'}
+              </button>
+            </div>
+
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="font-display text-sm font-bold text-[#09090B]">
+                  Default International Certificate Edition
+                </p>
+                <p className="text-xs text-zinc-600">
+                  Set your preferred visual edition inside Credential Studio &amp; PDF downloads.
+                </p>
+              </div>
+              <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0">
+                {(
+                  [
+                    { id: 'crimson', label: 'Crimson Classic' },
+                    { id: 'obsidian', label: 'Obsidian Exec' },
+                    { id: 'iso', label: 'ISO White-Paper' },
+                  ] as const
+                ).map((theme) => (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    onClick={() => void handleTogglePref('certificateTheme', theme.id)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap ${
+                      (draft.preferences.certificateTheme || 'crimson') === theme.id
+                        ? 'bg-[#DC2626] text-white'
+                        : 'text-zinc-700'
+                    }`}
+                  >
+                    {theme.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Client Runtime WebCrypto & Hardware Self-Check */}
+          <div className="pt-4 border-t border-zinc-200 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#09090B] flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-[#DC2626]" />
+                  <span>Browser Cryptography &amp; Hardware Bus Diagnostics</span>
+                </h3>
+                <p className="text-xs text-zinc-600">
+                  Verify WebCrypto AES-256-GCM signing, WebUSB/WebSerial/BLE hardware bridge readiness, and local encrypted workspace quota.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void runRuntimeSecuritySelfCheck()}
+                className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
+              >
+                Run Hardware &amp; Crypto Self-Check
+              </button>
+            </div>
+
+            {cryptoCheckResult && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">AES-256-GCM</p>
+                  <p className={`font-bold ${cryptoCheckResult.aesGcm ? 'text-emerald-700' : 'text-[#DC2626]'}`}>
+                    {cryptoCheckResult.aesGcm ? 'VERIFIED' : 'BLOCKED'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">WEBUSB API</p>
+                  <p className={`font-bold ${cryptoCheckResult.webUsb ? 'text-emerald-700' : 'text-zinc-600'}`}>
+                    {cryptoCheckResult.webUsb ? 'READY' : 'UNSUPPORTED'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">WEBSERIAL UART</p>
+                  <p className={`font-bold ${cryptoCheckResult.webSerial ? 'text-emerald-700' : 'text-zinc-600'}`}>
+                    {cryptoCheckResult.webSerial ? 'READY' : 'UNSUPPORTED'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">BLE GATT</p>
+                  <p className={`font-bold ${cryptoCheckResult.webBluetooth ? 'text-emerald-700' : 'text-zinc-600'}`}>
+                    {cryptoCheckResult.webBluetooth ? 'READY' : 'UNSUPPORTED'}
+                  </p>
+                </div>
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">LOCAL STATE</p>
+                  <p className="font-bold text-[#09090B] tabular-nums">{cryptoCheckResult.storageKb}</p>
+                </div>
+                <div className="p-3 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[10px] text-zinc-500">EPHEMERAL KEY</p>
+                  <p className="font-bold text-[#09090B] truncate">{cryptoCheckResult.keyFingerprint}</p>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

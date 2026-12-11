@@ -1,8 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Cloud,
+  LogIn,
   Play,
+  RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Trophy,
@@ -22,6 +26,9 @@ interface CompetitionsViewProps {
   earnedCertsCount: number;
   remoteFlagsCount: number;
   userSignedIn: boolean;
+  authReady: boolean;
+  onSignIn: () => void;
+  onSyncLeaderboard?: () => Promise<void> | void;
   onSolveChallenge: (challengeId: string, points: number, isWin?: boolean) => void;
   onOpenAssessments: () => void;
   onOpenRange: () => void;
@@ -32,6 +39,7 @@ interface CtfChallenge {
   id: string;
   code: string;
   category: string;
+  filterGroup: 'Web & AppSec' | 'Cloud & eBPF' | 'Crypto & AD' | 'Malware & Rust';
   difficulty: 'Intermediate' | 'Advanced' | 'Expert';
   points: number;
   title: string;
@@ -47,6 +55,7 @@ const SEASON_CHALLENGES: CtfChallenge[] = [
     id: 'ctf-defacement-hash',
     code: 'DEF-01',
     category: 'Web Defacement Forensics',
+    filterGroup: 'Web & AppSec',
     difficulty: 'Intermediate',
     points: 150,
     title: 'Detect Tampered Asset Origin IP in Edge Access Logs',
@@ -63,22 +72,24 @@ const SEASON_CHALLENGES: CtfChallenge[] = [
     id: 'ctf-xor-beacon',
     code: 'BIN-02',
     category: 'Malware & XOR Triage',
+    filterGroup: 'Malware & Rust',
     difficulty: 'Intermediate',
     points: 175,
     title: 'Decode Single-Byte XOR C2 Command String',
     briefing:
-      'A static analyzer extracted a 4-byte XOR-obfuscated ASCII command token with key 0x55: bytes [0x20, 0x2d, 0x30, 0x36]. Decode the 4-character lowercase ASCII command.',
-    artifact: `cipher_bytes = [0x20, 0x2d, 0x30, 0x36]
+      'A static analyzer extracted a 4-byte XOR-obfuscated ASCII command token with key 0x55: bytes [0x20, 0x26, 0x30, 0x27]. Decode the 4-character lowercase ASCII command.',
+    artifact: `cipher_bytes = [0x20, 0x26, 0x30, 0x27]
 xor_key      = 0x55
-// Example: 0x20 ^ 0x55 = 0x75 ('u')`,
-    questionPrompt: 'Enter the decoded 4-letter lowercase command:',
+// Hint: 0x20 ^ 0x55 = 0x75 ('u'), 0x26 ^ 0x55 = 0x73 ('s')`,
+    questionPrompt: 'Enter the decoded 4-letter lowercase ASCII word:',
     acceptedAnswers: ['user'],
-    hint: '0x20^0x55=0x75 (u), 0x2d^0x55=0x78? Wait: 0x2d=45^85=120(x)? Wait verify: 0x2d^0x55 = 0x78. Actually compute each byte carefully or wait:',
+    hint: '0x30 ^ 0x55 = 0x65 (e), and 0x27 ^ 0x55 = 0x72 (r).',
   },
   {
     id: 'ctf-kerberos-etype',
     code: 'AD-03',
     category: 'Active Directory & IAM',
+    filterGroup: 'Crypto & AD',
     difficulty: 'Advanced',
     points: 200,
     title: 'Identify Downgraded Kerberos TGS Encryption Type',
@@ -96,11 +107,12 @@ ClientAddress: ::ffff:10.10.55.41`,
     id: 'ctf-jwt-confusion',
     code: 'APP-04',
     category: 'Application Security',
+    filterGroup: 'Web & AppSec',
     difficulty: 'Advanced',
     points: 220,
     title: 'Spot Unpinned JWT Verification Algorithm Flaw',
     briefing:
-      'Inspect the vulnerable Node.js verification check below and provide the exact header algorithm value an attacker supplies to bypass signature verification when strict algorithm pinning is absent.',
+      'Inspect the vulnerable Node.js verification check below and provide the exact header algorithm value that bypasses signature verification when strict algorithm pinning is absent.',
     artifact: `// Vulnerable middleware
 const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
 if (header.alg === 'none') {
@@ -114,6 +126,7 @@ if (header.alg === 'none') {
     id: 'ctf-ebpf-sigkill',
     code: 'K8S-05',
     category: 'Cloud & eBPF Containment',
+    filterGroup: 'Cloud & eBPF',
     difficulty: 'Advanced',
     points: 240,
     title: 'Extract Privileged Syscall Terminated by Tetragon',
@@ -128,6 +141,7 @@ if (header.alg === 'none') {
     id: 'ctf-pqc-kem',
     code: 'CRY-06',
     category: 'Post-Quantum Cryptography',
+    filterGroup: 'Crypto & AD',
     difficulty: 'Expert',
     points: 260,
     title: 'Select NIST FIPS 203 Standardized Key Encapsulation Algorithm',
@@ -145,11 +159,12 @@ if (header.alg === 'none') {
     id: 'ctf-edr-byovd',
     code: 'EDR-07',
     category: 'Purple-Team Endpoint Defense',
+    filterGroup: 'Cloud & eBPF',
     difficulty: 'Expert',
     points: 280,
-    title: 'Identify Malicious Unsigned Kernel Driver Hash Blocklist Target',
+    title: 'Identify Kernel Driver Code Integrity Mitigation',
     briefing:
-      'An adversary dropped a vulnerable signed-but-abused kernel driver onto edr-win-07 to blind ETW-Ti callbacks. Identify the Windows Defender Application Control mitigation feature name (4 letters) enforcing kernel driver blocklists.',
+      'An unauthorized signed kernel driver was dropped onto edr-win-07 to blind ETW-Ti callbacks. Identify the Windows Defender Application Control mitigation feature acronym (4 letters) enforcing kernel driver blocklists.',
     artifact: `Endpoint Audit: edr-win-07
 Mitigation: Hypervisor-Protected Code Integrity (HVCI)
 Driver Blocked: RTCore64.sys -> CVE-2019-16098`,
@@ -161,11 +176,12 @@ Driver Blocked: RTCore64.sys -> CVE-2019-16098`,
     id: 'ctf-rust-unsafe',
     code: 'SYS-08',
     category: 'Systems & Memory Safety',
+    filterGroup: 'Malware & Rust',
     difficulty: 'Intermediate',
     points: 190,
     title: 'Enforce Crate-Level Safe Rust Attribute',
     briefing:
-      'Supply the exact Rust crate attribute pragma (without whitespace) that rejects all unsafe blocks at compile time.',
+      'Supply the exact Rust crate attribute pragma that rejects all unsafe blocks at compile time.',
     artifact: `// Add crate-level safety guarantee on line 1
 pub fn parse_header(buf: &[u8]) -> Option<u16> {
   Some(u16::from_be_bytes(buf.get(0..2)?.try_into().ok()?))
@@ -175,25 +191,6 @@ pub fn parse_header(buf: &[u8]) -> Option<u16> {
     hint: 'Combine #![forbid(...)] with unsafe_code.',
   },
 ];
-
-// Fix CTF BIN-02 cleanly so the math in artifact matches "user":
-// 'u'=0x75 ^ 0x55 = 0x20, 's'=0x73 ^ 0x55 = 0x26, 'e'=0x65 ^ 0x55 = 0x30, 'r'=0x72 ^ 0x55 = 0x27
-SEASON_CHALLENGES[1] = {
-  id: 'ctf-xor-beacon',
-  code: 'BIN-02',
-  category: 'Malware & XOR Triage',
-  difficulty: 'Intermediate',
-  points: 175,
-  title: 'Decode Single-Byte XOR C2 Command String',
-  briefing:
-    'A static analyzer extracted a 4-byte XOR-obfuscated ASCII command token with key 0x55: bytes [0x20, 0x26, 0x30, 0x27]. Decode the 4-character lowercase ASCII command.',
-  artifact: `cipher_bytes = [0x20, 0x26, 0x30, 0x27]
-xor_key      = 0x55
-// Hint: 0x20 ^ 0x55 = 0x75 ('u'), 0x26 ^ 0x55 = 0x73 ('s')`,
-  questionPrompt: 'Enter the decoded 4-letter lowercase ASCII word:',
-  acceptedAnswers: ['user'],
-  hint: '0x30 ^ 0x55 = 0x65 (e), and 0x27 ^ 0x55 = 0x72 (r).',
-};
 
 interface BlitzQuestion {
   id: string;
@@ -332,12 +329,17 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
   earnedCertsCount,
   remoteFlagsCount,
   userSignedIn,
+  authReady,
+  onSignIn,
+  onSyncLeaderboard,
   onSolveChallenge,
   onOpenAssessments,
   onOpenRange,
   onOpenProfile,
 }) => {
-  const [tab, setTab] = useState<'challenges' | 'blitz' | 'leaderboard'>('challenges');
+  const [tab, setTab] = useState<'challenges' | 'blitz' | 'leaderboard'>('leaderboard');
+  const [ctfFilter, setCtfFilter] = useState<'All' | CtfChallenge['filterGroup']>('All');
+  const [ctfSearch, setCtfSearch] = useState('');
   const [challengeInputs, setChallengeInputs] = useState<Record<string, string>>({});
   const [challengeFeedback, setChallengeFeedback] = useState<Record<string, { ok: boolean; msg: string }>>({});
   const [shownHints, setShownHints] = useState<Record<string, boolean>>({});
@@ -348,24 +350,113 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
   const [blitzAnswers, setBlitzAnswers] = useState<Record<string, number>>({});
   const [blitzResult, setBlitzResult] = useState<{ score: number; total: number; won: boolean } | null>(null);
 
-  // Live Firestore Leaderboard State
+  // Live Firestore + Multi-Session Arena Server Leaderboard State
   const [cloudEntries, setCloudEntries] = useState<CompetitionEntry[]>([]);
-  const [cloudNote, setCloudNote] = useState<string | null>(null);
+  const [serverEntries, setServerEntries] = useState<CompetitionEntry[]>([]);
+  const [firestoreLiveOk, setFirestoreLiveOk] = useState<boolean>(false);
+  const [firestoreRetryCount, setFirestoreRetryCount] = useState<number>(0);
+  const [cloudPermissionFallback, setCloudPermissionFallback] = useState<boolean>(false);
+  const [syncBusy, setSyncBusy] = useState<boolean>(false);
+  const [syncBannerMsg, setSyncBannerMsg] = useState<string | null>(null);
+  const [boardSearch, setBoardSearch] = useState<string>('');
+  const [boardScope, setBoardScope] = useState<'all' | 'live'>('all');
 
+  const solvedCount = useMemo(
+    () => (progress.solvedChallenges || []).length,
+    [progress.solvedChallenges]
+  );
+  const solvedSet = useMemo(
+    () => new Set(progress.solvedChallenges || []),
+    [progress.solvedChallenges]
+  );
+  const totalFlags = Math.max(remoteFlagsCount, (progress.capturedFlags || []).length);
+  const userScore =
+    (progress.competitionPoints || 0) +
+    progress.completedLabs.length * 100 +
+    earnedCertsCount * 150 +
+    totalFlags * 50;
+
+  const fetchServerLeaderboard = useCallback(async () => {
+    try {
+      const res = await fetch('/api/competitions/leaderboard');
+      if (!res.ok) return;
+      const data = (await res.json()) as { entries?: CompetitionEntry[] };
+      if (Array.isArray(data.entries)) {
+        setServerEntries(data.entries);
+      }
+    } catch {
+      // Ignore network errors cleanly
+    }
+  }, []);
+
+  const pushServerScore = useCallback(async () => {
+    if (!profile.preferences.publicLeaderboard) return;
+    try {
+      const res = await fetch('/api/competitions/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: profile.uid || 'local-operator',
+          handle: profile.handle || 'operator',
+          title: profile.title || 'Security Engineer',
+          avatarPreset: profile.avatarPreset,
+          score: userScore,
+          flagsCaptured: totalFlags,
+          challengesSolved: solvedCount,
+          certsEarned: earnedCertsCount,
+          winsCount: progress.winsCount || 0,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { entries?: CompetitionEntry[] };
+        if (Array.isArray(data.entries)) {
+          setServerEntries(data.entries);
+        }
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [
+    earnedCertsCount,
+    profile.avatarPreset,
+    profile.handle,
+    profile.preferences.publicLeaderboard,
+    profile.title,
+    profile.uid,
+    progress.winsCount,
+    solvedCount,
+    totalFlags,
+    userScore,
+  ]);
+
+  // Fetch multi-session Express server standings on mount & sync current score
   useEffect(() => {
+    void fetchServerLeaderboard();
+    void pushServerScore();
+  }, [fetchServerLeaderboard, pushServerScore]);
+
+  // Attach Firestore real-time listener ONLY when Auth is ready & user is signed in
+  useEffect(() => {
+    if (!authReady || !userSignedIn) {
+      setCloudEntries([]);
+      setFirestoreLiveOk(false);
+      setCloudPermissionFallback(false);
+      return;
+    }
+
     const unsubscribe = subscribeCompetitionLeaderboard(
       (entries) => {
         setCloudEntries(entries);
-        setCloudNote(null);
+        setFirestoreLiveOk(true);
+        setCloudPermissionFallback(false);
       },
       () => {
-        setCloudNote(
-          'Live Firestore leaderboard sync is paused until updated firestore.rules are deployed by the project owner; displaying local session + seasonal benchmark standings.'
-        );
+        setFirestoreLiveOk(false);
+        setCloudPermissionFallback(true);
       }
     );
     return () => unsubscribe();
-  }, []);
+  }, [authReady, userSignedIn, firestoreRetryCount]);
 
   useEffect(() => {
     if (!blitzActive) return;
@@ -381,17 +472,29 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
     return () => window.clearInterval(id);
   }, [blitzActive]);
 
-  const solvedSet = new Set(progress.solvedChallenges || []);
-  const totalFlags = Math.max(remoteFlagsCount, (progress.capturedFlags || []).length);
-  const userScore =
-    (progress.competitionPoints || 0) +
-    progress.completedLabs.length * 100 +
-    earnedCertsCount * 150 +
-    totalFlags * 50;
+  const handleManualSync = async () => {
+    setSyncBusy(true);
+    setSyncBannerMsg(null);
+    try {
+      await pushServerScore();
+      if (userSignedIn && onSyncLeaderboard) {
+        await onSyncLeaderboard();
+        setFirestoreRetryCount((c) => c + 1);
+      }
+      setSyncBannerMsg(
+        userSignedIn && firestoreLiveOk
+          ? 'Score published to Firestore & Season Arena live standings.'
+          : 'Score synchronized to live Season 1 Arena standings.'
+      );
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const leaderboardRows = useMemo(() => {
+    const selfUid = profile.uid || 'local-operator';
     const selfEntry: CompetitionEntry = {
-      uid: profile.uid || 'local-self',
+      uid: selfUid,
       handle: profile.handle || 'operator',
       title: profile.title || 'Security Engineer',
       avatarPreset: profile.avatarPreset,
@@ -403,35 +506,61 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
       updatedAt: new Date().toISOString(),
     };
 
-    const byUid = new Map<string, CompetitionEntry>();
-    for (const row of BENCHMARK_OPERATORS) {
-      byUid.set(row.uid, row);
+    const byUid = new Map<string, CompetitionEntry & { source: 'cloud' | 'arena' | 'benchmark' | 'self' }>();
+    if (boardScope === 'all') {
+      for (const row of BENCHMARK_OPERATORS) {
+        byUid.set(row.uid, { ...row, source: 'benchmark' });
+      }
+    }
+    for (const row of serverEntries) {
+      byUid.set(row.uid, { ...row, source: 'arena' });
     }
     for (const row of cloudEntries) {
-      byUid.set(row.uid, row);
+      byUid.set(row.uid, { ...row, source: 'cloud' });
     }
     if (profile.preferences.publicLeaderboard) {
-      byUid.set(selfEntry.uid, selfEntry);
+      byUid.set(selfUid, { ...selfEntry, source: firestoreLiveOk ? 'cloud' : 'self' });
     }
 
-    return Array.from(byUid.values()).sort((a, b) => b.score - a.score);
+    const q = boardSearch.trim().toLowerCase();
+    return Array.from(byUid.values())
+      .filter((r) => !q || r.handle.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))
+      .sort((a, b) => b.score - a.score);
   }, [
+    boardScope,
+    boardSearch,
     cloudEntries,
     earnedCertsCount,
+    firestoreLiveOk,
     profile.avatarPreset,
     profile.handle,
     profile.preferences.publicLeaderboard,
     profile.title,
     profile.uid,
     progress.winsCount,
+    serverEntries,
     solvedSet.size,
     totalFlags,
     userScore,
   ]);
 
+  const topThree = leaderboardRows.slice(0, 3);
   const userRankIndex = leaderboardRows.findIndex(
-    (r) => r.uid === (profile.uid || 'local-self')
+    (r) => r.uid === (profile.uid || 'local-operator')
   );
+
+  const filteredChallenges = useMemo(() => {
+    const q = ctfSearch.trim().toLowerCase();
+    return SEASON_CHALLENGES.filter((ch) => {
+      if (ctfFilter !== 'All' && ch.filterGroup !== ctfFilter) return false;
+      if (!q) return true;
+      return (
+        ch.title.toLowerCase().includes(q) ||
+        ch.code.toLowerCase().includes(q) ||
+        ch.category.toLowerCase().includes(q)
+      );
+    });
+  }, [ctfFilter, ctfSearch]);
 
   const handleSubmitChallenge = (ch: CtfChallenge) => {
     const raw = (challengeInputs[ch.id] || '').trim().toLowerCase();
@@ -479,27 +608,27 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
       .padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
 
   return (
-    <div className="py-8 space-y-8">
+    <div className="py-8 space-y-6">
       {/* Arena Header */}
       <div className="border-b border-zinc-200 pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-mono font-semibold text-[#DC2626] mb-2">
+          <p className="text-xs font-mono font-semibold text-[#DC2626] mb-1.5">
             SEASON 1 LIVE ARENA · OFFENSIVE &amp; DEFENSIVE COMPETITIONS
           </p>
           <h1 className="font-display text-3xl font-bold text-[#09090B] tracking-tight">
-            Online Security Competitions &amp; Leaderboard
+            Online Security Competitions &amp; Standings
           </h1>
           <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
-            Solve hands-on incident response, malware decoding, eBPF policy, and cryptographic CTF challenges, compete in timed Blitz Rounds, and climb the Season 1 standings.
+            Solve incident forensics, eBPF policy, malware decoding, and post-quantum cryptography challenges, run timed Blitz Rounds, and climb Season 1 standings.
           </p>
         </div>
 
         <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start lg:self-auto">
           {(
             [
+              { id: 'leaderboard', label: 'Season Leaderboard' },
               { id: 'challenges', label: `CTF Challenges (${SEASON_CHALLENGES.length})` },
               { id: 'blitz', label: '3-Min Blitz Round' },
-              { id: 'leaderboard', label: 'Season Leaderboard' },
             ] as const
           ).map((item) => (
             <button
@@ -519,6 +648,54 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Sync & Operator Status Strip */}
+      <section className="rounded-xl border border-zinc-200 bg-white px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-0.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 font-semibold text-[#09090B]">
+            <Cloud className={`w-4 h-4 ${firestoreLiveOk ? 'text-emerald-600' : 'text-[#DC2626]'}`} />
+            <span>
+              {!userSignedIn
+                ? 'Season 1 Arena Server Sync Active · Sign in to bind Google Cloud identity'
+                : firestoreLiveOk
+                  ? `Live Firestore Cloud Leaderboard Connected (${cloudEntries.length} verified cloud operators)`
+                  : cloudPermissionFallback
+                    ? 'Season 1 Arena Server Sync Active (Firebase project owner rules pending in console)'
+                    : 'Synchronizing Season 1 Firestore Standings...'}
+            </span>
+          </div>
+          {syncBannerMsg && <p className="text-emerald-700 font-medium">{syncBannerMsg}</p>}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!userSignedIn && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In with Google</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={syncBusy}
+            onClick={() => void handleManualSync()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+            <span>{syncBusy ? 'Syncing...' : 'Sync Score Now'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:text-[#09090B] border border-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            Sync Settings
+          </button>
+        </div>
+      </section>
 
       {/* Operator Competition Metrics Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
@@ -557,109 +734,321 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
         </div>
       </section>
 
-      {cloudNote && (
-        <div className="p-3.5 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <span>{cloudNote}</span>
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="font-semibold underline shrink-0 text-left"
-          >
-            Manage Profile &amp; Sync
-          </button>
+      {tab === 'leaderboard' && (
+        <div className="space-y-6">
+          {/* Top-3 Season Podium Spotlight */}
+          {topThree.length > 0 && (
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {topThree.map((entry, idx) => {
+                const isSelf = entry.uid === (profile.uid || 'local-operator');
+                return (
+                  <div
+                    key={entry.uid}
+                    className={`rounded-xl border p-5 flex items-center justify-between gap-4 ${
+                      idx === 0
+                        ? 'bg-[#09090B] text-white border-[#09090B]'
+                        : 'bg-white text-[#09090B] border-zinc-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="font-mono text-lg font-bold tabular-nums shrink-0 text-[#DC2626]">
+                        #{idx + 1}
+                      </div>
+                      <AvatarGlyph preset={entry.avatarPreset} className="w-9 h-9" />
+                      <div className="min-w-0">
+                        <p className="font-mono text-sm font-bold truncate">
+                          @{entry.handle} {isSelf ? '(YOU)' : ''}
+                        </p>
+                        <p
+                          className={`text-xs truncate ${
+                            idx === 0 ? 'text-zinc-400' : 'text-zinc-500'
+                          }`}
+                        >
+                          {entry.title}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 tabular-nums">
+                      <p className="font-mono text-base font-bold">{entry.score.toLocaleString()} XP</p>
+                      <p className={`text-[11px] ${idx === 0 ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {entry.certsEarned} certs · {entry.winsCount} wins
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          <section className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#09090B]">
+                  Global Season 1 Standings
+                </h2>
+                <p className="text-xs text-zinc-600">
+                  Composite XP combines C++20 range flags (50 pts), completed labs (100 pts), certificates (150 pts), and CTF challenges.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={boardSearch}
+                    onChange={(e) => setBoardSearch(e.target.value)}
+                    placeholder="Filter handle..."
+                    className="pl-8 pr-3 py-1.5 text-xs bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                  />
+                </div>
+                <div className="inline-flex p-0.5 bg-zinc-100 border border-zinc-200 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setBoardScope('all')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      boardScope === 'all' ? 'bg-white text-[#09090B] shadow-sm' : 'text-zinc-600'
+                    }`}
+                  >
+                    All Standings
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoardScope('live')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      boardScope === 'live' ? 'bg-white text-[#09090B] shadow-sm' : 'text-zinc-600'
+                    }`}
+                  >
+                    Live Operators
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenRange}
+                  className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg whitespace-nowrap shrink-0"
+                >
+                  Capture Flags
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAssessments}
+                  className="px-3 py-1.5 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg whitespace-nowrap shrink-0"
+                >
+                  Earn Certs
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-zinc-500 font-mono">
+                    <th className="py-3 px-4 font-semibold">RANK</th>
+                    <th className="py-3 px-4 font-semibold">OPERATOR</th>
+                    <th className="py-3 px-4 font-semibold">ROLE</th>
+                    <th className="py-3 px-4 font-semibold">SYNC</th>
+                    <th className="py-3 px-4 font-semibold text-right">FLAGS</th>
+                    <th className="py-3 px-4 font-semibold text-right">CTF</th>
+                    <th className="py-3 px-4 font-semibold text-right">CERTS</th>
+                    <th className="py-3 px-4 font-semibold text-right">WINS</th>
+                    <th className="py-3 px-4 font-semibold text-right">SCORE (XP)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 tabular-nums">
+                  {leaderboardRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-8 text-center text-zinc-500">
+                        No operators match the active filter. Clear search or switch back to All Standings.
+                      </td>
+                    </tr>
+                  ) : (
+                    leaderboardRows.map((row, idx) => {
+                      const isSelf = row.uid === (profile.uid || 'local-operator');
+                      return (
+                        <tr
+                          key={row.uid}
+                          className={isSelf ? 'bg-red-50/70 font-semibold' : 'hover:bg-zinc-50'}
+                        >
+                          <td className="py-3 px-4 font-mono font-bold text-[#09090B]">
+                            #{idx + 1}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <AvatarGlyph preset={row.avatarPreset} className="w-7 h-7" />
+                              <span className="font-mono text-[#09090B]">
+                                @{row.handle}
+                                {isSelf && (
+                                  <span className="ml-2 text-[11px] font-bold text-[#DC2626]">
+                                    (YOU{userSignedIn ? '' : ' · LOCAL'})
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-zinc-600">{row.title}</td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-zinc-500">
+                            {row.source === 'cloud'
+                              ? 'Cloud'
+                              : row.source === 'arena'
+                                ? 'Arena'
+                                : row.source === 'self'
+                                  ? 'Session'
+                                  : 'Benchmark'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono">{row.flagsCaptured}</td>
+                          <td className="py-3 px-4 text-right font-mono">{row.challengesSolved}</td>
+                          <td className="py-3 px-4 text-right font-mono">{row.certsEarned}</td>
+                          <td className="py-3 px-4 text-right font-mono">{row.winsCount}</td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-[#DC2626]">
+                            {row.score.toLocaleString()}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {!profile.preferences.publicLeaderboard && (
+              <div className="px-6 py-3 bg-zinc-50 border-t border-zinc-200 text-xs text-zinc-600 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
+                  Public leaderboard visibility is currently disabled in your privacy settings.
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="font-semibold text-[#09090B] underline"
+                >
+                  Enable in Settings
+                </button>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
       {tab === 'challenges' && (
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {SEASON_CHALLENGES.map((ch) => {
-            const isSolved = solvedSet.has(ch.id);
-            const fb = challengeFeedback[ch.id];
-            return (
-              <article
-                key={ch.id}
-                className={`bg-white rounded-xl border p-6 flex flex-col justify-between space-y-4 ${
-                  isSolved ? 'border-emerald-400' : 'border-zinc-200'
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="font-bold text-[#DC2626]">
-                      {ch.code} · {ch.category}
-                    </span>
-                    <span className="font-semibold text-[#09090B] tabular-nums">
-                      {isSolved ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          SOLVED (+{ch.points} pts)
-                        </span>
-                      ) : (
-                        `${ch.difficulty} · ${ch.points} pts`
-                      )}
-                    </span>
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+              {(['All', 'Web & AppSec', 'Cloud & eBPF', 'Crypto & AD', 'Malware & Rust'] as const).map(
+                (grp) => (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => setCtfFilter(grp)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      ctfFilter === grp ? 'bg-white text-[#09090B] shadow-sm' : 'text-zinc-600'
+                    }`}
+                  >
+                    {grp}
+                  </button>
+                )
+              )}
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ctfSearch}
+                onChange={(e) => setCtfSearch(e.target.value)}
+                placeholder="Search challenges..."
+                className="pl-8 pr-3 py-2 text-xs bg-white border border-zinc-200 rounded-lg w-full sm:w-56 focus:outline-none focus:border-[#09090B]"
+              />
+            </div>
+          </div>
+
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {filteredChallenges.map((ch) => {
+              const isSolved = solvedSet.has(ch.id);
+              const fb = challengeFeedback[ch.id];
+              return (
+                <article
+                  key={ch.id}
+                  className={`bg-white rounded-xl border p-6 flex flex-col justify-between space-y-4 ${
+                    isSolved ? 'border-emerald-400' : 'border-zinc-200'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                      <span className="font-bold text-[#DC2626]">
+                        {ch.code} · {ch.category}
+                      </span>
+                      <span className="font-semibold text-[#09090B] tabular-nums">
+                        {isSolved ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            SOLVED (+{ch.points} pts)
+                          </span>
+                        ) : (
+                          `${ch.difficulty} · ${ch.points} pts`
+                        )}
+                      </span>
+                    </div>
+
+                    <h2 className="font-display text-lg font-bold text-[#09090B]">{ch.title}</h2>
+                    <p className="text-xs text-zinc-600 leading-relaxed">{ch.briefing}</p>
+
+                    <pre className="p-3.5 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-[11px] overflow-x-auto leading-relaxed">
+                      {ch.artifact}
+                    </pre>
+
+                    {shownHints[ch.id] && (
+                      <p className="p-3 rounded-lg bg-zinc-100 border border-zinc-200 text-xs text-zinc-700">
+                        <span className="font-semibold text-[#09090B]">Tactical Hint: </span>
+                        {ch.hint}
+                      </p>
+                    )}
                   </div>
 
-                  <h2 className="font-display text-lg font-bold text-[#09090B]">{ch.title}</h2>
-                  <p className="text-xs text-zinc-600 leading-relaxed">{ch.briefing}</p>
-
-                  <pre className="p-3.5 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-[11px] overflow-x-auto leading-relaxed">
-                    {ch.artifact}
-                  </pre>
-
-                  {shownHints[ch.id] && (
-                    <p className="p-3 rounded-lg bg-zinc-100 border border-zinc-200 text-xs text-zinc-700">
-                      <span className="font-semibold text-[#09090B]">Tactical Hint: </span>
-                      {ch.hint}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-zinc-100">
-                  <label htmlFor={`ctf-${ch.id}`} className="block text-xs font-semibold text-[#09090B]">
-                    {ch.questionPrompt}
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      id={`ctf-${ch.id}`}
-                      type="text"
-                      value={challengeInputs[ch.id] || ''}
-                      onChange={(e) =>
-                        setChallengeInputs((prev) => ({ ...prev, [ch.id]: e.target.value }))
-                      }
-                      placeholder="Enter verified answer..."
-                      className="flex-1 px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShownHints((prev) => ({ ...prev, [ch.id]: !prev[ch.id] }))
-                      }
-                      className="px-3 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      {shownHints[ch.id] ? 'Hide Hint' : 'Hint'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSubmitChallenge(ch)}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      Submit Flag
-                    </button>
+                  <div className="space-y-2 pt-2 border-t border-zinc-100">
+                    <label htmlFor={`ctf-${ch.id}`} className="block text-xs font-semibold text-[#09090B]">
+                      {ch.questionPrompt}
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id={`ctf-${ch.id}`}
+                        type="text"
+                        value={challengeInputs[ch.id] || ''}
+                        onChange={(e) =>
+                          setChallengeInputs((prev) => ({ ...prev, [ch.id]: e.target.value }))
+                        }
+                        placeholder="Enter verified answer..."
+                        className="flex-1 px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShownHints((prev) => ({ ...prev, [ch.id]: !prev[ch.id] }))
+                        }
+                        className="px-3 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        {shownHints[ch.id] ? 'Hide Hint' : 'Hint'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitChallenge(ch)}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Submit Flag
+                      </button>
+                    </div>
+                    {fb && (
+                      <p
+                        className={`text-xs font-medium ${
+                          fb.ok ? 'text-emerald-700' : 'text-[#DC2626]'
+                        }`}
+                      >
+                        {fb.msg}
+                      </p>
+                    )}
                   </div>
-                  {fb && (
-                    <p
-                      className={`text-xs font-medium ${
-                        fb.ok ? 'text-emerald-700' : 'text-[#DC2626]'
-                      }`}
-                    >
-                      {fb.msg}
-                    </p>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </section>
+                </article>
+              );
+            })}
+          </section>
+        </div>
       )}
 
       {tab === 'blitz' && (
@@ -691,7 +1080,7 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
                     setBlitzRemainingSec(180);
                     setBlitzActive(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>{blitzResult ? 'Replay Blitz' : 'Start 3-Min Round'}</span>
@@ -769,106 +1158,6 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Lock In Blitz Round</span>
-              </button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {tab === 'leaderboard' && (
-        <section className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#09090B]">
-                Global Season 1 Standings
-              </h2>
-              <p className="text-xs text-zinc-600">
-                Points combine C++20 range flags (50 pts), completed labs (100 pts), certificates (150 pts), and CTF challenges.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenRange}
-                className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg"
-              >
-                Capture Range Flags
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAssessments}
-                className="px-3 py-1.5 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg"
-              >
-                Earn Certificates
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-zinc-200 bg-[#FAFAFA] text-zinc-500 font-mono">
-                  <th className="py-3 px-4 font-semibold">RANK</th>
-                  <th className="py-3 px-4 font-semibold">OPERATOR</th>
-                  <th className="py-3 px-4 font-semibold">ROLE</th>
-                  <th className="py-3 px-4 font-semibold text-right">FLAGS</th>
-                  <th className="py-3 px-4 font-semibold text-right">CTF</th>
-                  <th className="py-3 px-4 font-semibold text-right">CERTS</th>
-                  <th className="py-3 px-4 font-semibold text-right">WINS</th>
-                  <th className="py-3 px-4 font-semibold text-right">SCORE (XP)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 tabular-nums">
-                {leaderboardRows.map((row, idx) => {
-                  const isSelf = row.uid === (profile.uid || 'local-self');
-                  return (
-                    <tr
-                      key={row.uid}
-                      className={isSelf ? 'bg-red-50/70 font-semibold' : 'hover:bg-zinc-50'}
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-[#09090B]">
-                        #{idx + 1}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <AvatarGlyph preset={row.avatarPreset} className="w-7 h-7" />
-                          <span className="font-mono text-[#09090B]">
-                            @{row.handle}
-                            {isSelf && (
-                              <span className="ml-2 text-[11px] font-bold text-[#DC2626]">
-                                (YOU{userSignedIn ? '' : ' · LOCAL'})
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-zinc-600">{row.title}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.flagsCaptured}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.challengesSolved}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.certsEarned}</td>
-                      <td className="py-3 px-4 text-right font-mono">{row.winsCount}</td>
-                      <td className="py-3 px-4 text-right font-mono font-bold text-[#DC2626]">
-                        {row.score.toLocaleString()}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {!profile.preferences.publicLeaderboard && (
-            <div className="px-6 py-3 bg-zinc-50 border-t border-zinc-200 text-xs text-zinc-600 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
-                Public leaderboard visibility is currently disabled in your privacy settings.
-              </span>
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                className="font-semibold text-[#09090B] underline"
-              >
-                Enable in Settings
               </button>
             </div>
           )}

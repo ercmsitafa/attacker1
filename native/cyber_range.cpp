@@ -1,6 +1,9 @@
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <set>
@@ -1035,6 +1038,133 @@ static std::vector<std::string> extractJsonStringArray(const std::string& json,
   return res;
 }
 
+static std::string computeSha256Hex(const std::string& data) {
+  static constexpr std::array<uint32_t, 64> K = {
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+  std::array<uint32_t, 8> H = {
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  auto rotr = [](uint32_t x, uint32_t n) { return (x >> n) | (x << (32 - n)); };
+
+  std::vector<uint8_t> msg(data.begin(), data.end());
+  uint64_t bitLen = static_cast<uint64_t>(msg.size()) * 8ULL;
+  msg.push_back(0x80);
+  while ((msg.size() % 64) != 56) msg.push_back(0x00);
+  for (int i = 7; i >= 0; --i) msg.push_back(static_cast<uint8_t>((bitLen >> (i * 8)) & 0xff));
+
+  for (size_t offset = 0; offset < msg.size(); offset += 64) {
+    std::array<uint32_t, 64> w{};
+    for (int i = 0; i < 16; ++i) {
+      w[i] = (static_cast<uint32_t>(msg[offset + i * 4]) << 24) |
+             (static_cast<uint32_t>(msg[offset + i * 4 + 1]) << 16) |
+             (static_cast<uint32_t>(msg[offset + i * 4 + 2]) << 8) |
+             static_cast<uint32_t>(msg[offset + i * 4 + 3]);
+    }
+    for (int i = 16; i < 64; ++i) {
+      uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (int i = 0; i < 64; ++i) {
+      uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      uint32_t ch = (e & f) ^ ((~e) & g);
+      uint32_t temp1 = h + S1 + ch + K[i] + w[i];
+      uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+      uint32_t temp2 = S0 + maj;
+      h = g; g = f; f = e; e = d + temp1;
+      d = c; c = b; b = a; a = temp1 + temp2;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d;
+    H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+  std::ostringstream oss;
+  for (uint32_t word : H) oss << std::hex << std::setw(8) << std::setfill('0') << word;
+  return oss.str();
+}
+
+static std::string base64Encode(const std::string& in) {
+  static constexpr char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  int val = 0, valb = -6;
+  for (unsigned char c : in) {
+    val = (val << 8) + c;
+    valb += 8;
+    while (valb >= 0) {
+      out.push_back(tbl[(val >> valb) & 0x3F]);
+      valb -= 6;
+    }
+  }
+  if (valb > -6) out.push_back(tbl[((val << 8) >> (valb + 8)) & 0x3F]);
+  while (out.size() % 4) out.push_back('=');
+  return out;
+}
+
+static std::string base64Decode(const std::string& in) {
+  static constexpr char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::vector<int> T(256, -1);
+  for (int i = 0; i < 64; ++i) T[static_cast<unsigned char>(tbl[i])] = i;
+  std::string out;
+  int val = 0, valb = -8;
+  for (unsigned char c : in) {
+    if (T[c] == -1) {
+      if (c == '=') break;
+      continue;
+    }
+    val = (val << 6) + T[c];
+    valb += 6;
+    if (valb >= 0) {
+      out.push_back(static_cast<char>((val >> valb) & 0xFF));
+      valb -= 8;
+    }
+  }
+  return out;
+}
+
+static std::vector<std::string> splitChainedCommands(const std::string& raw) {
+  std::vector<std::string> cmds;
+  std::string cur;
+  bool inSingle = false;
+  bool inDouble = false;
+  for (size_t i = 0; i < raw.size(); ++i) {
+    char c = raw[i];
+    if (c == '\'' && !inDouble) {
+      inSingle = !inSingle;
+      cur.push_back(c);
+      continue;
+    }
+    if (c == '"' && !inSingle) {
+      inDouble = !inDouble;
+      cur.push_back(c);
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (c == ';') {
+        if (!cur.empty()) cmds.push_back(cur);
+        cur.clear();
+        continue;
+      }
+      if (c == '&' && i + 1 < raw.size() && raw[i + 1] == '&') {
+        if (!cur.empty()) cmds.push_back(cur);
+        cur.clear();
+        ++i;
+        continue;
+      }
+    }
+    cur.push_back(c);
+  }
+  if (!cur.empty()) cmds.push_back(cur);
+  return cmds;
+}
+
 struct ExecResult {
   std::string cwd;
   std::string stdoutText;
@@ -1043,10 +1173,10 @@ struct ExecResult {
   std::vector<std::string> flags;
 };
 
-static ExecResult executeCommand(const HostSpec& host,
-                                 const std::string& currentCwd,
-                                 const std::string& rawCmd,
-                                 const std::vector<std::string>& existingFlags) {
+static ExecResult executeSingleCommand(const HostSpec& host,
+                                       const std::string& currentCwd,
+                                       const std::string& rawCmd,
+                                       const std::vector<std::string>& existingFlags) {
   ExecResult res;
   res.cwd = currentCwd.empty() ? host.defaultCwd : currentCwd;
   res.flags = existingFlags;
@@ -1058,12 +1188,13 @@ static ExecResult executeCommand(const HostSpec& host,
 
   if (cmd == "help") {
     res.stdoutText =
-        "Redline C++20 Remote Range Shell (Host: " + host.hostname + ")\n"
+        "Redline C++20 Remote Range Shell (Host: " + host.hostname + ") · Supports ';' & '&&' chaining\n"
         "Available Commands:\n"
-        "  Filesystem : pwd, ls [-la], cd <dir>, cat <file>, grep <pat> <file>, find <path> [-perm -4000], strings <file>\n"
-        "  Host Audit : whoami, id, env, uname -a, hostname, ps [aux], sudo -l\n"
-        "  Network/RF : ss [-tulpn], nmap <target>, tcpdump [-i eth0], iptables -L, curl <url>, openssl s_client <host>, pqc-check\n"
-        "  Red/Blue   : kerberoast, bloodhound, audit-mcp, defacement-audit, edr-telemetry, redteam-chain, objdump -d <file>, checksec <file>\n"
+        "  Filesystem : pwd, ls [-la], cd <dir>, cat <file>, tail <file>, wc <file>, grep <pat> <file>, find <path> [-perm -4000], strings <file>\n"
+        "  Forensics  : sha256sum <file>, xxd <file>, base64 [-d] <file|str>, linpeas, yara <file>, sigma [rule|all]\n"
+        "  Host/Kernel: whoami, id, env, uname -a, hostname, ps [aux], sudo -l, sysctl [-a], ebpf-trace, dmesg, systemctl\n"
+        "  Network/DNS: ss [-tulpn], nmap <target>, tcpdump [-i eth0], iptables -L, dig <domain>, curl <url>, openssl s_client <host>, pqc-check\n"
+        "  Red/Blue   : kerberoast, bloodhound, audit-mcp, defacement-audit, edr-telemetry, redteam-chain, mitre-map, objdump -d <file>, checksec <file>\n"
         "  Hardening  : patch [all|<control>], verify-defense, defend-check\n"
         "  Mission    : submit <RLA{...}>, hint\n";
     return res;
@@ -1461,6 +1592,267 @@ static ExecResult executeCommand(const HostSpec& host,
     return res;
   }
 
+  if (cmd == "tail") {
+    if (tokens.size() < 2) {
+      res.stderrText = "tail: missing file operand\n";
+      res.exitCode = 1;
+      return res;
+    }
+    std::string target = normalizePath(res.cwd, tokens.back());
+    auto it = host.fs.find(target);
+    if (it == host.fs.end() || it->second.isDir) {
+      res.stderrText = "tail: cannot open '" + tokens.back() + "': No such file\n";
+      res.exitCode = 1;
+      return res;
+    }
+    auto lines = parseLines(it->second.content);
+    size_t start = lines.size() > 10 ? lines.size() - 10 : 0;
+    std::ostringstream out;
+    for (size_t i = start; i < lines.size(); ++i) out << lines[i] << "\n";
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "wc") {
+    if (tokens.size() < 2) {
+      res.stderrText = "usage: wc <file>\n";
+      res.exitCode = 1;
+      return res;
+    }
+    std::string target = normalizePath(res.cwd, tokens.back());
+    auto it = host.fs.find(target);
+    if (it == host.fs.end() || it->second.isDir) {
+      res.stderrText = "wc: " + tokens.back() + ": No such file\n";
+      res.exitCode = 1;
+      return res;
+    }
+    size_t lineCount = parseLines(it->second.content).size();
+    std::istringstream wis(it->second.content);
+    size_t wordCount = 0;
+    std::string w;
+    while (wis >> w) ++wordCount;
+    res.stdoutText = " " + std::to_string(lineCount) + " " + std::to_string(wordCount) + " " +
+                     std::to_string(it->second.content.size()) + " " + target + "\n";
+    return res;
+  }
+
+  if (cmd == "sha256sum") {
+    if (tokens.size() < 2) {
+      res.stderrText = "usage: sha256sum <file>\n";
+      res.exitCode = 1;
+      return res;
+    }
+    std::string target = normalizePath(res.cwd, tokens[1]);
+    auto it = host.fs.find(target);
+    if (it == host.fs.end() || it->second.isDir) {
+      res.stderrText = "sha256sum: " + tokens[1] + ": No such file\n";
+      res.exitCode = 1;
+      return res;
+    }
+    res.stdoutText = computeSha256Hex(it->second.content) + "  " + target + "\n";
+    return res;
+  }
+
+  if (cmd == "xxd") {
+    if (tokens.size() < 2) {
+      res.stderrText = "usage: xxd <file>\n";
+      res.exitCode = 1;
+      return res;
+    }
+    std::string target = normalizePath(res.cwd, tokens[1]);
+    auto it = host.fs.find(target);
+    if (it == host.fs.end() || it->second.isDir) {
+      res.stderrText = "xxd: " + tokens[1] + ": No such file\n";
+      res.exitCode = 1;
+      return res;
+    }
+    const std::string& bytes = it->second.content;
+    size_t limitBytes = std::min<size_t>(bytes.size(), 192);
+    std::ostringstream out;
+    for (size_t i = 0; i < limitBytes; i += 16) {
+      out << std::hex << std::setw(8) << std::setfill('0') << i << ": ";
+      for (size_t j = 0; j < 16; ++j) {
+        if (i + j < limitBytes) {
+          out << std::hex << std::setw(2) << std::setfill('0')
+              << static_cast<unsigned int>(static_cast<unsigned char>(bytes[i + j]));
+        } else {
+          out << "  ";
+        }
+        if (j % 2 == 1) out << " ";
+      }
+      out << " ";
+      for (size_t j = 0; j < 16 && i + j < limitBytes; ++j) {
+        unsigned char c = static_cast<unsigned char>(bytes[i + j]);
+        out << ((c >= 32 && c < 127) ? static_cast<char>(c) : '.');
+      }
+      out << "\n";
+    }
+    if (bytes.size() > limitBytes) {
+      out << std::dec << "... (" << (bytes.size() - limitBytes) << " additional bytes truncated)\n";
+    }
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "base64") {
+    if (tokens.size() < 2) {
+      res.stderrText = "usage: base64 [-d] <file|string>\n";
+      res.exitCode = 1;
+      return res;
+    }
+    bool decode = (tokens[1] == "-d" || tokens[1] == "--decode");
+    std::string arg = decode ? (tokens.size() > 2 ? tokens[2] : "") : tokens[1];
+    if (arg.empty()) {
+      res.stderrText = "base64: missing input argument\n";
+      res.exitCode = 1;
+      return res;
+    }
+    std::string target = normalizePath(res.cwd, arg);
+    std::string payload = arg;
+    auto it = host.fs.find(target);
+    if (it != host.fs.end() && !it->second.isDir) {
+      payload = it->second.content;
+    }
+    res.stdoutText = (decode ? base64Decode(payload) : base64Encode(payload)) + "\n";
+    return res;
+  }
+
+  if (cmd == "linpeas") {
+    std::ostringstream out;
+    out << "====================================================================\n"
+        << "  Redline LinPEAS C++20 Fast Auditor · Target: " << host.hostname << " (" << host.ip << ")\n"
+        << "====================================================================\n"
+        << "[+] SUID / SGID Binaries Detected:\n";
+    bool anySuid = false;
+    for (const auto& [path, entry] : host.fs) {
+      if (entry.isSuid) {
+        out << "    [HIGH] " << entry.perms << " " << entry.owner << " " << path << "\n";
+        anySuid = true;
+      }
+    }
+    if (!anySuid) out << "    (no non-standard SUID binaries mounted in slice)\n";
+    out << "[+] Host Sudo & Privilege Vector:\n" << host.sudoOutput;
+    out << "[+] Key Misconfiguration Findings:\n";
+    for (const auto& f : host.flags) {
+      bool captured = (std::find(res.flags.begin(), res.flags.end(), f) != res.flags.end());
+      out << "    " << (captured ? "[TRIAGED] " : "[EXPOSED] ") << f << "\n";
+    }
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "sysctl") {
+    res.stdoutText =
+        "kernel.kptr_restrict = 2\n"
+        "kernel.dmesg_restrict = 1\n"
+        "kernel.unprivileged_bpf_disabled = 1\n"
+        "kernel.randomize_va_space = 2\n"
+        "fs.protected_symlinks = 1\n"
+        "fs.protected_hardlinks = 1\n"
+        "fs.suid_dumpable = 0\n"
+        "net.ipv4.conf.all.rp_filter = 1\n"
+        "net.ipv4.tcp_syncookies = 1\n";
+    return res;
+  }
+
+  if (cmd == "yara") {
+    std::string target = tokens.size() > 1 ? tokens[1] : "/opt/malware/beacon.bin";
+    std::ostringstream out;
+    out << "[YARA-X C++20 Signature Scanner · Target: " << target << "]\n"
+        << "  rule Redline_XOR_0x5A_Beacon_Dropper [CRITICAL] -> MATCH on .text offset 0x11a9\n"
+        << "  rule Redline_Unpinned_Credential_Secret [HIGH]   -> Flag ref verified on " << host.id << "\n"
+        << "  rule Linux_Container_Esc_DirtyPipe_Check [INFO]  -> Kernel " << host.kernel.substr(0, std::min<size_t>(host.kernel.size(), 28)) << " clean\n";
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "sigma") {
+    std::string filter = tokens.size() > 1 ? toLower(tokens[1]) : "all";
+    std::ostringstream out;
+    out << "[Sigma SIEM Correlation Engine · Host: " << host.hostname << " · Filter: " << filter << "]\n"
+        << "  1. sigma/linux_suid_tar_checkpoint_exec  | level: critical | host: corp-web-01\n"
+        << "  2. sigma/cloud_imdsv1_ssrf_token_exfil   | level: critical | host: k8s-worker-03\n"
+        << "  3. sigma/win_etwti_queueuserapc_unbacked | level: high     | host: edr-win-07\n"
+        << "  4. sigma/ad_kerberoast_rc4_0x17_tgs      | level: high     | host: ad-dc-01\n"
+        << "  5. sigma/ai_mcp_tool_docstring_poison    | level: critical | host: llm-rag-api\n"
+        << "  Active Host Telemetry Matches: " << res.flags.size() << "/" << host.flags.size() << " objectives correlated.\n";
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "ebpf-trace") {
+    std::ostringstream out;
+    out << "[eBPF Kernel LSM & Tracepoint Probe · " << host.hostname << "]\n"
+        << "  HOOK                              PID     COMM           VERDICT\n"
+        << "  lsm/bprm_check_security           1402    tar_backup     AUDIT (SUID escalation guard)\n"
+        << "  tracepoint/syscalls/sys_enter_execve 2188 node/worker    ALLOW (pinned seccomp profile)\n"
+        << "  cgroup/connect4                   3091    curl           DENY_EGRESS_169_254 (IMDSv2 policy)\n"
+        << "  sock_ops/tls_handshake            4410    vault-proxy    ENFORCE_X25519MLKEM768\n";
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "mitre-map") {
+    std::ostringstream out;
+    out << "[MITRE ATT&CK & D3FEND Threat Matrix · " << host.hostname << "]\n";
+    if (host.id == "corp-web-01") {
+      out << "  ATT&CK: T1190 Exploit Public-Facing App · T1548.001 Setuid/Setgid · T1552 Unsecured Creds\n"
+          << "  D3FEND: D3-SFA Strong Auth (EdDSA) · D3-LFP Least Privilege File Perms\n";
+    } else if (host.id == "edge-iot-gw") {
+      out << "  ATT&CK: T0883 Internet Accessible Device · T1495 Firmware Corruption · T1071 MQTT C2\n"
+          << "  D3FEND: D3-FC Firmware Verification (Ed25519) · D3-NTA Network Traffic Filtering\n";
+    } else if (host.id == "k8s-worker-03") {
+      out << "  ATT&CK: T1611 Escape to Host · T1552.005 Cloud Instance Metadata API\n"
+          << "  D3FEND: D3-ISVA Instance Metadata v2 Hop Limit · D3-PSA Pod Security Restricted\n";
+    } else if (host.id == "ad-dc-01") {
+      out << "  ATT&CK: T1558.003 Kerberoasting · T1222.001 AD DACL Modification · T1003.006 DCSync\n"
+          << "  D3FEND: D3-KPA AES256 Kerberos Only · D3-ACL Tier-0 ACL Pruning\n";
+    } else if (host.id == "llm-rag-api") {
+      out << "  ATLAS : AML.T0051 Indirect Prompt Injection · MCP Tool Rug-Pull Poisoning\n"
+          << "  D3FEND: SHA-256 Tool Schema Pinning · RFC1918 SSRF Egress Denylist\n";
+    } else {
+      out << "  ATT&CK: T1055.004 Asynchronous Procedure Call · T1027 Obfuscated Payloads · T1068 BYOVD\n"
+          << "  D3FEND: D3-HVC Hypervisor-Protected Code Integrity · D3-NI Automated VLAN Quarantine\n";
+    }
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "dig" || cmd == "nslookup") {
+    std::string domain = tokens.size() > 1 ? tokens[1] : "corp.redline.local";
+    std::ostringstream out;
+    out << "; <<>> Redline C++20 DiG Resolver <<>> " << domain << "\n"
+        << ";; ANSWER SECTION:\n";
+    if (domain.find("c2") != std::string::npos || domain.find("invalid") != std::string::npos) {
+      out << domain << ".\t60\tIN\tA\t0.0.0.0\t; SINKHOLED BY REDLINE RPZ\n"
+          << domain << ".\t60\tIN\tTXT\t\"v=redline-rpz action=DROP severity=CRITICAL\"\n";
+    } else {
+      out << domain << ".\t300\tIN\tA\t" << host.ip << "\n"
+          << domain << ".\t300\tIN\tTXT\t\"v=spf1 -all\" \"DMARC=reject\" \"TLS-RPT=v1\"\n";
+    }
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "dmesg") {
+    res.stdoutText =
+        "[    0.000000] Linux version " + host.kernel + "\n"
+        "[    2.418210] ima: Allocated hash algorithm sha256 for runtime measurement\n"
+        "[   14.882019] usbguard-daemon[812]: Policy rule: block id 046d:* with-interface hid (BadUSB Guard)\n"
+        "[   42.104511] redline-lsm: eBPF socket telemetry hook attached on " + host.hostname + "\n";
+    return res;
+  }
+
+  if (cmd == "systemctl") {
+    res.stdoutText =
+        "UNIT                         LOAD   ACTIVE SUB     DESCRIPTION\n"
+        "redline-ebpf-sensor.service  loaded active running eBPF LSM Runtime Telemetry Agent\n"
+        "usbguard.service             loaded active running USB Device Authorization Daemon\n"
+        "nftables.service             loaded active exited  Zero-Trust Egress Firewall Rules\n"
+        "vault-pqc-proxy.service      loaded active running Hybrid X25519+ML-KEM-768 TLS Proxy\n";
+    return res;
+  }
+
   if (cmd == "verify-defense" || cmd == "defend-check") {
     std::ostringstream out;
     out << "[Defense Posture Verification Engine · " << host.hostname << "]\n"
@@ -1475,6 +1867,37 @@ static ExecResult executeCommand(const HostSpec& host,
   res.stderrText = "redline-sh: " + cmd + ": command not found (type 'help' for supported range commands)\n";
   res.exitCode = 127;
   return res;
+}
+
+static ExecResult executeCommand(const HostSpec& host,
+                                 const std::string& currentCwd,
+                                 const std::string& rawCmd,
+                                 const std::vector<std::string>& existingFlags) {
+  std::vector<std::string> parts = splitChainedCommands(rawCmd);
+  if (parts.empty()) {
+    return executeSingleCommand(host, currentCwd, rawCmd, existingFlags);
+  }
+  if (parts.size() == 1) {
+    return executeSingleCommand(host, currentCwd, parts[0], existingFlags);
+  }
+
+  ExecResult combined;
+  combined.cwd = currentCwd.empty() ? host.defaultCwd : currentCwd;
+  combined.flags = existingFlags;
+  std::ostringstream outBuf;
+  std::ostringstream errBuf;
+
+  for (const auto& step : parts) {
+    ExecResult r = executeSingleCommand(host, combined.cwd, step, combined.flags);
+    combined.cwd = r.cwd;
+    combined.flags = r.flags;
+    if (!r.stdoutText.empty()) outBuf << r.stdoutText;
+    if (!r.stderrText.empty()) errBuf << r.stderrText;
+    if (r.exitCode != 0) combined.exitCode = r.exitCode;
+  }
+  combined.stdoutText = outBuf.str();
+  combined.stderrText = errBuf.str();
+  return combined;
 }
 
 static std::string handleJsonRequest(const std::vector<HostSpec>& hosts, const std::string& payload) {

@@ -98,7 +98,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'handle', 'title', 'avatarPreset', 'score', 'flagsCaptured', 'challengesSolved', 'certsEarned', 'winsCount', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'handle', 'title', 'avatarPreset', 'score', 'flagsCaptured', 'challengesSolved', 'certsEarned', 'winsCount', 'updatedAt'])
         && data.uid is string && data.uid == entryId && isValidId(data.uid)
-        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40 && data.handle.matches('^[a-zA-Z0-9_.-]+$')
         && data.title is string && data.title.size() <= 80
         && data.avatarPreset in ['crimson-shield', 'obsidian-node', 'cipher-grid', 'kernel-hex']
         && data.score is int && data.score >= 0 && data.score <= 1000000
@@ -176,9 +176,8 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(seasonId) && isValidId(entryId);
       allow list: if isSignedIn()
         && isValidId(seasonId)
-        && resource.data.uid is string
-        && resource.data.score is int
-        && resource.data.score >= 0;
+        && resource.data.score >= 0
+        && request.query.limit <= 50;
       allow create: if isValidId(seasonId)
         && isValidId(entryId)
         && isOwner(entryId)

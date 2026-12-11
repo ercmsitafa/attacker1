@@ -29,6 +29,72 @@ interface CourseWorkspaceProps {
   onDeleteNote: (noteId: string) => void;
   onLaunchLab: (labId: Course['labId']) => void;
   onLaunchExam: (courseId: string) => void;
+  onLaunchRange?: (
+    hostId?: string,
+    initialCmd?: string,
+    mode?: 'remote' | 'compiler' | 'device-bridge'
+  ) => void;
+}
+
+function resolveCourseRangeTarget(course: Course): {
+  hostId: string;
+  attackCmd: string;
+  defenseCmd: string;
+} {
+  if (course.labId === 'ad-kerberos') {
+    return {
+      hostId: 'ad-dc-01',
+      attackCmd: 'kerberoast && bloodhound',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'mcp-agent-fuzz' || course.track === 'Emerging Tech & AI') {
+    return {
+      hostId: 'llm-rag-api',
+      attackCmd: 'audit-mcp && linpeas',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'cloud-iam-k8s' || course.labId === 'container-breakout' || course.labId === 'cicd-supply-chain') {
+    return {
+      hostId: 'k8s-worker-03',
+      attackCmd: 'linpeas && ebpf-trace',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'siem-sigma' || course.labId === 'dfir-hunting' || course.labId === 'binary-yara') {
+    return {
+      hostId: 'soc-siem-node',
+      attackCmd: 'sigma all && yara /opt/malware/beacon.bin',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'iot-firmware' || course.labId === 'wireless-rf' || course.labId === 'telecom-5g-sdr-can') {
+    return {
+      hostId: 'edge-iot-gw',
+      attackCmd: 'ss -tulpn && dmesg',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'c2-evasion-edr' || course.labId === 'rust-cpp-memory') {
+    return {
+      hostId: 'edr-win-07',
+      attackCmd: 'edr-telemetry && redteam-chain',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  if (course.labId === 'crypto-auditor' || course.labId === 'pqc-quantum' || course.labId === 'smart-contract-zk') {
+    return {
+      hostId: 'fin-vault-02',
+      attackCmd: 'pqc-check && defacement-audit',
+      defenseCmd: 'patch all && verify-defense',
+    };
+  }
+  return {
+    hostId: 'corp-web-01',
+    attackCmd: 'linpeas && mitre-map',
+    defenseCmd: 'patch all && verify-defense',
+  };
 }
 
 export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
@@ -41,7 +107,9 @@ export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
   onDeleteNote,
   onLaunchLab,
   onLaunchExam,
+  onLaunchRange,
 }) => {
+  const rangeTarget = useMemo(() => resolveCourseRangeTarget(course), [course]);
   const flatLessons = useMemo(
     () =>
       course.modules.flatMap((mod) =>
@@ -236,6 +304,18 @@ export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
                 {summary.labCompleted ? 'PASS' : 'OPEN'}
               </span>
             </button>
+            {onLaunchRange && (
+              <button
+                type="button"
+                onClick={() =>
+                  onLaunchRange(rangeTarget.hostId, rangeTarget.attackCmd, 'remote')
+                }
+                className="w-full px-3 py-2.5 text-left text-xs font-semibold rounded-lg border border-zinc-200 hover:border-[#09090B] flex items-center justify-between transition-colors"
+              >
+                <span>Live C++20 Range: {rangeTarget.hostId}</span>
+                <span className="font-mono text-[11px] text-[#DC2626]">SSH</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onLaunchExam(course.id)}
@@ -354,27 +434,56 @@ export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
 
                 {/* Technical Code / Command Block */}
                 <div className="rounded-lg overflow-hidden border border-zinc-800 bg-[#09090B] text-zinc-100">
-                  <div className="px-4 py-2.5 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-zinc-900 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-mono text-zinc-300 truncate">
                       {activeArtifact.title} ({activeArtifact.language})
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 rounded transition-colors shrink-0"
-                    >
-                      {copiedCode ? (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onLaunchRange && (
                         <>
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onLaunchRange(
+                                rangeTarget.hostId,
+                                mechanicsTab === 'attack'
+                                  ? rangeTarget.attackCmd
+                                  : rangeTarget.defenseCmd,
+                                'remote'
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded transition-colors"
+                          >
+                            <Terminal className="w-3 h-3" />
+                            <span>Run on {rangeTarget.hostId}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onLaunchRange(rangeTarget.hostId, undefined, 'compiler')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono text-zinc-200 hover:text-white bg-zinc-800 rounded transition-colors"
+                          >
+                            <span>C++/Rust/Go Lab</span>
+                          </button>
                         </>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyCode}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono text-zinc-300 hover:text-white bg-zinc-800 rounded transition-colors shrink-0"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <pre className="p-4 text-xs font-mono leading-relaxed overflow-x-auto text-zinc-100">
                     <code>{activeArtifact.code}</code>

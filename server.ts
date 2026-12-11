@@ -708,6 +708,205 @@ async function startServer() {
     });
   });
 
+  // Defensive Webhook HMAC-SHA256 + Timestamp Replay Guard Lab
+  app.post('/api/labs/webhook-hmac', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const payload = typeof body.payload === 'string' ? body.payload.slice(0, 600) : '{"event":"settlement.verified"}';
+    const skewSec = typeof body.timestampOffsetSec === 'number' ? Math.round(body.timestampOffsetSec) : 0;
+    const enforceReplayWindow = Boolean(body.enforceReplayWindow);
+    const tamperPayload = Boolean(body.tamperPayload);
+    const providedSigHex = typeof body.providedSigHex === 'string' ? body.providedSigHex.trim().slice(0, 128) : '';
+
+    const secret = 'rla_webhook_demo_signing_key_v1';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const eventTs = nowSec - skewSec;
+    const expectedDigest = crypto
+      .createHmac('sha256', secret)
+      .update(`${eventTs}.${payload}`)
+      .digest('hex');
+
+    const candidateBody = tamperPayload ? `${payload} ` : payload;
+    const activeSig =
+      providedSigHex ||
+      crypto.createHmac('sha256', secret).update(`${eventTs}.${candidateBody}`).digest('hex');
+
+    const sigMatches =
+      activeSig.length === expectedDigest.length &&
+      /^[0-9a-f]+$/i.test(activeSig) &&
+      crypto.timingSafeEqual(Buffer.from(activeSig.toLowerCase(), 'utf8'), Buffer.from(expectedDigest, 'utf8'));
+    const replayValid = !enforceReplayWindow || Math.abs(nowSec - eventTs) <= 300;
+    const accepted = sigMatches && replayValid;
+
+    res.json({
+      accepted,
+      signatureValid: sigMatches,
+      replayWindowValid: replayValid,
+      timestampSkewSec: Math.abs(nowSec - eventTs),
+      expectedHmacSha256: expectedDigest,
+      receivedHmacSha256: activeSig,
+      message: !sigMatches
+        ? 'REJECTED (401): HMAC-SHA256 signature mismatch detected via crypto.timingSafeEqual.'
+        : !replayValid
+          ? 'REJECTED (409): Timestamp exceeds 300s anti-replay window.'
+          : 'VERIFIED PASS: Webhook payload authenticated with HMAC-SHA256 and fresh timestamp.',
+    });
+  });
+
+  // Defensive Smart-Contract & Payment Handler Security Invariant Auditor
+  app.post('/api/labs/vault-audit', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const sourceCode = typeof body.sourceCode === 'string' ? body.sourceCode.slice(0, 4000) : '';
+    const lower = sourceCode.toLowerCase();
+
+    const findings: { severity: 'HIGH' | 'MEDIUM' | 'PASS'; control: string; detail: string; fix: string }[] = [];
+
+    const hasReentrancyGuard =
+      lower.includes('nonreentrant') || lower.includes('reentrancyguard') || lower.includes('mutex') || lower.includes('locked = true');
+    const checksEffectsBeforeCall =
+      !lower.includes('.call{value') ||
+      (lower.indexOf('balances[') !== -1 && lower.indexOf('balances[') < lower.indexOf('.call{value'));
+    if (hasReentrancyGuard && checksEffectsBeforeCall) {
+      findings.push({
+        severity: 'PASS',
+        control: 'CEI & Reentrancy Mutex',
+        detail: 'State balances update prior to external calls with explicit reentrancy guard.',
+        fix: 'Keep ReentrancyGuard + Checks-Effects-Interactions strict.',
+      });
+    } else {
+      findings.push({
+        severity: 'HIGH',
+        control: 'Reentrancy / CEI Ordering',
+        detail: 'External transfer or callback lacks explicit nonReentrant lock or updates balance after external call.',
+        fix: 'Deduct balances before external transfer and enforce ReentrancyGuard / mutex locking.',
+      });
+    }
+
+    const hasReplayNonce =
+      lower.includes('nonce') || lower.includes('idempotency') || lower.includes('usednonces') || lower.includes('ecdsa.recover');
+    findings.push(
+      hasReplayNonce
+        ? {
+            severity: 'PASS',
+            control: 'Replay & Idempotency Guard',
+            detail: 'Single-use nonce or idempotency key tracking prevents duplicate transaction replay.',
+            fix: 'Bind nonces to chainId + contract address (EIP-712 domain separator).',
+          }
+        : {
+            severity: 'HIGH',
+            control: 'Missing Idempotency / Nonce Replay Protection',
+            detail: 'Signed settlement or withdrawal handler does not track consumed nonces/idempotency keys.',
+            fix: 'Store and verify consumed nonces atomically before executing state changes.',
+          }
+    );
+
+    const usesUnsafeFloat = lower.includes('parsefloat') || lower.includes('number(') && !lower.includes('bigint');
+    findings.push(
+      usesUnsafeFloat
+        ? {
+            severity: 'MEDIUM',
+            control: 'Precision & Rounding Safety',
+            detail: 'Floating-point arithmetic detected on monetary values (risk of IEEE-754 rounding drift).',
+            fix: 'Convert currency amounts to integer minor units (cents/wei) using BigInt or CheckedMath.',
+          }
+        : {
+            severity: 'PASS',
+            control: 'Integer / Fixed-Point Arithmetic',
+            detail: 'No floating-point monetary arithmetic hazards detected.',
+            fix: 'Continue using checked integer minor-unit math.',
+          }
+    );
+
+    const hasTimingSafe = lower.includes('timingsafeequal') || !lower.includes('secret ==');
+    findings.push(
+      hasTimingSafe
+        ? {
+            severity: 'PASS',
+            control: 'Constant-Time Auth Verification',
+            detail: 'No naive string equality secret check detected.',
+            fix: 'Use crypto.timingSafeEqual for HMAC/API key comparison.',
+          }
+        : {
+            severity: 'HIGH',
+            control: 'Timing Side-Channel Secret Comparison',
+            detail: 'Naive == secret comparison leaks byte prefix timing information.',
+            fix: 'Replace == with crypto.timingSafeEqual on equal-length digests.',
+          }
+    );
+
+    const passedCount = findings.filter((f) => f.severity === 'PASS').length;
+    res.json({
+      auditScore: Math.round((passedCount / findings.length) * 100),
+      passedInvariants: passedCount,
+      totalInvariants: findings.length,
+      hardened: passedCount === findings.length,
+      findings,
+    });
+  });
+
+  // Live Multi-Session Season Leaderboard Sync (backs Firestore when external project rules await owner deployment)
+  interface ServerLeaderboardEntry {
+    uid: string;
+    handle: string;
+    title: string;
+    avatarPreset: 'crimson-shield' | 'obsidian-node' | 'cipher-grid' | 'kernel-hex';
+    score: number;
+    flagsCaptured: number;
+    challengesSolved: number;
+    certsEarned: number;
+    winsCount: number;
+    updatedAt: string;
+  }
+  const serverLeaderboard = new Map<string, ServerLeaderboardEntry>();
+
+  app.get('/api/competitions/leaderboard', (_req, res) => {
+    const entries = Array.from(serverLeaderboard.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 25);
+    res.json({ seasonId: 'global_season_1', entries });
+  });
+
+  app.post('/api/competitions/leaderboard', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const rawUid = typeof body.uid === 'string' ? body.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+    const rawHandle = typeof body.handle === 'string' ? body.handle.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 40) : '';
+    if (!rawUid || !rawHandle) {
+      res.status(400).json({ error: 'Valid operator uid and handle are required.' });
+      return;
+    }
+    const preset = body.avatarPreset;
+    const avatarPreset: ServerLeaderboardEntry['avatarPreset'] =
+      preset === 'obsidian-node' || preset === 'cipher-grid' || preset === 'kernel-hex'
+        ? preset
+        : 'crimson-shield';
+
+    const clampInt = (val: unknown, max: number) =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.min(max, Math.max(0, Math.round(val))) : 0;
+
+    const entry: ServerLeaderboardEntry = {
+      uid: rawUid,
+      handle: rawHandle,
+      title: typeof body.title === 'string' ? body.title.trim().slice(0, 80) || 'Security Engineer' : 'Security Engineer',
+      avatarPreset,
+      score: clampInt(body.score, 1000000),
+      flagsCaptured: clampInt(body.flagsCaptured, 500),
+      challengesSolved: clampInt(body.challengesSolved, 500),
+      certsEarned: clampInt(body.certsEarned, 100),
+      winsCount: clampInt(body.winsCount, 10000),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (serverLeaderboard.size >= 500 && !serverLeaderboard.has(rawUid)) {
+      const oldestKey = serverLeaderboard.keys().next().value;
+      if (oldestKey) serverLeaderboard.delete(oldestKey);
+    }
+    serverLeaderboard.set(rawUid, entry);
+
+    const entries = Array.from(serverLeaderboard.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 25);
+    res.json({ ok: true, entry, entries });
+  });
+
   // =========================================================================
   // AUTHORIZED REAL DEVICE & PHONE HARDWARE BRIDGE (QR + Token Signaling)
   // =========================================================================

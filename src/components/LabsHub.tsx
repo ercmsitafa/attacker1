@@ -67,7 +67,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({
   );
 
   // Live Backend Server Exploit & Crypto Bench State
-  const [benchMode, setBenchMode] = useState<'jwt' | 'aead' | 'sqli'>('jwt');
+  const [benchMode, setBenchMode] = useState<'jwt' | 'aead' | 'sqli' | 'webhook' | 'vault'>('jwt');
   const [benchBusy, setBenchBusy] = useState(false);
 
   // JWT Forge state
@@ -82,6 +82,22 @@ export const LabsHub: React.FC<LabsHubProps> = ({
   // SQLi AST vs Prepared state
   const [sqlUserInput, setSqlUserInput] = useState("' UNION SELECT 1,username,role FROM users--");
   const [sqlParam, setSqlParam] = useState(false);
+
+  // Defensive Webhook HMAC + Replay Guard state
+  const [webhookPayload, setWebhookPayload] = useState('{"event":"payout.settled","amountMinor":42000,"currency":"USD"}');
+  const [webhookSkewSec, setWebhookSkewSec] = useState(0);
+  const [webhookTamper, setWebhookTamper] = useState(false);
+  const [webhookReplayGuard, setWebhookReplayGuard] = useState(true);
+
+  // Defensive Vault & Settlement Invariant Audit state
+  const [vaultSource, setVaultSource] = useState(
+    `function withdraw(uint256 amount) external {\n  (bool ok,) = msg.sender.call{value: amount}("");\n  balances[msg.sender] -= amount;\n}`
+  );
+
+  // Browser WebCrypto ECDSA P-256 Attestation Bench state
+  const [ecdsaChallenge, setEcdsaChallenge] = useState('REDLINE-ATTEST-CHALLENGE-2026');
+  const [ecdsaOutput, setEcdsaOutput] = useState<string>('Generate an ephemeral ECDSA P-256 hardware-grade keypair to sign and verify messages via WebCrypto.');
+  const [ecdsaBusy, setEcdsaBusy] = useState(false);
 
   const [benchResponse, setBenchResponse] = useState<string>(
     'Click "Execute Live Server Test" to call the isolated Node.js crypto / AST endpoint.'
@@ -98,9 +114,20 @@ export const LabsHub: React.FC<LabsHubProps> = ({
       } else if (benchMode === 'aead') {
         url = '/api/labs/aead-oracle';
         payload = { plaintext: aeadPlaintext, tamperCiphertext: aeadTamper };
-      } else {
+      } else if (benchMode === 'sqli') {
         url = '/api/labs/sqli-sim';
         payload = { username: sqlUserInput, parameterized: sqlParam };
+      } else if (benchMode === 'webhook') {
+        url = '/api/labs/webhook-hmac';
+        payload = {
+          payload: webhookPayload,
+          timestampOffsetSec: webhookSkewSec,
+          tamperPayload: webhookTamper,
+          enforceReplayWindow: webhookReplayGuard,
+        };
+      } else {
+        url = '/api/labs/vault-audit';
+        payload = { sourceCode: vaultSource };
       }
 
       const res = await fetch(url, {
@@ -114,6 +141,64 @@ export const LabsHub: React.FC<LabsHubProps> = ({
       setBenchResponse(err instanceof Error ? err.message : 'Request failed');
     } finally {
       setBenchBusy(false);
+    }
+  };
+
+  const runWebCryptoEcdsaTest = async (simulateTamper: boolean) => {
+    if (!window.crypto?.subtle) {
+      setEcdsaOutput('WebCrypto SubtleCrypto API unavailable in this browser context.');
+      return;
+    }
+    setEcdsaBusy(true);
+    try {
+      const keyPair = await window.crypto.subtle.generateKey(
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        true,
+        ['sign', 'verify']
+      );
+      const spki = await window.crypto.subtle.exportKey('spki', keyPair.publicKey);
+      const spkiBytes = new Uint8Array(spki);
+      const fpHash = new Uint8Array(await window.crypto.subtle.digest('SHA-256', spkiBytes));
+      const fpHex = Array.from(fpHash.slice(0, 8))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+
+      const enc = new TextEncoder();
+      const rawBytes = enc.encode(ecdsaChallenge);
+      const signature = await window.crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        keyPair.privateKey,
+        rawBytes
+      );
+      const sigHex = Array.from(new Uint8Array(signature).slice(0, 16))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase();
+
+      const verifyBytes = simulateTamper
+        ? enc.encode(`${ecdsaChallenge}_MODIFIED`)
+        : rawBytes;
+      const valid = await window.crypto.subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        keyPair.publicKey,
+        signature,
+        verifyBytes
+      );
+
+      setEcdsaOutput(
+        [
+          `Algorithm     : ECDSA NIST P-256 + SHA-256 (WebCrypto SubtleCrypto)`,
+          `Public Key FP : ${fpHex}... (${spkiBytes.length} bytes SPKI)`,
+          `Signature Hex : ${sigHex}... (${signature.byteLength} bytes raw R||S)`,
+          `Verify Input  : ${simulateTamper ? 'Tampered Challenge Bytes' : 'Original Challenge Bytes'}`,
+          `Verify Result : ${valid ? 'VALID SIGNATURE (Authenticated)' : 'REJECTED (Signature Mismatch Detected)'}`,
+        ].join('\n')
+      );
+    } catch (err) {
+      setEcdsaOutput(err instanceof Error ? err.message : 'WebCrypto error');
+    } finally {
+      setEcdsaBusy(false);
     }
   };
 
@@ -258,19 +343,21 @@ export const LabsHub: React.FC<LabsHubProps> = ({
             </p>
           </div>
 
-          <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start">
+          <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start">
             {(
               [
                 { id: 'jwt', label: 'JWT Crypto Forge' },
                 { id: 'aead', label: 'AES-256-GCM Oracle' },
                 { id: 'sqli', label: 'SQLi AST vs Prepared' },
+                { id: 'webhook', label: 'Webhook HMAC + Replay' },
+                { id: 'vault', label: 'Vault Invariant Audit' },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setBenchMode(tab.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   benchMode === tab.id
                     ? 'bg-[#09090B] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'
@@ -385,6 +472,92 @@ export const LabsHub: React.FC<LabsHubProps> = ({
               </>
             )}
 
+            {benchMode === 'webhook' && (
+              <>
+                <div>
+                  <label htmlFor="bench-wh-payload" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Webhook JSON Body (Signed with HMAC-SHA256)
+                  </label>
+                  <input
+                    id="bench-wh-payload"
+                    type="text"
+                    value={webhookPayload}
+                    onChange={(e) => setWebhookPayload(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bench-wh-skew" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Timestamp Skew Offset (Anti-Replay Test)
+                  </label>
+                  <select
+                    id="bench-wh-skew"
+                    value={webhookSkewSec}
+                    onChange={(e) => setWebhookSkewSec(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+                  >
+                    <option value={0}>0s (Fresh Timestamp)</option>
+                    <option value={600}>600s (Stale Replay Packet)</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-zinc-200 cursor-pointer text-xs">
+                    <input
+                      type="checkbox"
+                      checked={webhookTamper}
+                      onChange={(e) => setWebhookTamper(e.target.checked)}
+                      className="mt-0.5 accent-[#DC2626]"
+                    />
+                    <span className="font-medium text-zinc-800">Tamper Payload Byte After Signing</span>
+                  </label>
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-zinc-200 cursor-pointer text-xs">
+                    <input
+                      type="checkbox"
+                      checked={webhookReplayGuard}
+                      onChange={(e) => setWebhookReplayGuard(e.target.checked)}
+                      className="mt-0.5 accent-[#DC2626]"
+                    />
+                    <span className="font-medium text-zinc-800">Enforce 300s Replay Window Check</span>
+                  </label>
+                </div>
+              </>
+            )}
+
+            {benchMode === 'vault' && (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVaultSource(
+                        `function withdraw(uint256 amount) external {\n  (bool ok,) = msg.sender.call{value: amount}("");\n  balances[msg.sender] -= amount;\n}`
+                      )
+                    }
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 rounded-md"
+                  >
+                    Load Vulnerable Sample
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVaultSource(
+                        `function withdraw(uint256 amount, uint256 nonce) external nonReentrant {\n  require(!usedNonces[nonce], "replay");\n  usedNonces[nonce] = true;\n  balances[msg.sender] -= amount;\n  (bool ok,) = msg.sender.call{value: amount}("");\n  require(ok);\n}`
+                      )
+                    }
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100 rounded-md"
+                  >
+                    Load Hardened CEI + Nonce Fix
+                  </button>
+                </div>
+                <textarea
+                  rows={5}
+                  value={vaultSource}
+                  onChange={(e) => setVaultSource(e.target.value)}
+                  className="w-full p-2.5 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+                />
+              </>
+            )}
+
             <button
               type="button"
               disabled={benchBusy}
@@ -474,6 +647,61 @@ export const LabsHub: React.FC<LabsHubProps> = ({
               }`}
             >
               {toolkitResult.output}
+            </pre>
+          </div>
+        </div>
+      </section>
+
+      {/* Client WebCrypto ECDSA P-256 Attestation & Signature Verifier */}
+      <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+          <div>
+            <p className="text-[11px] font-mono font-semibold text-[#DC2626] mb-1">
+              CLIENT WEBCRYPTO FIDO2 / ECDSA P-256 ENGINE
+            </p>
+            <h2 className="font-display text-lg font-bold text-[#09090B]">
+              Asymmetric Signature &amp; Tamper Detection Workbench
+            </h2>
+            <p className="text-xs text-zinc-600">
+              Generate real browser SubtleCrypto ECDSA P-256 keypairs, sign attestation challenges, and verify signature rejection when bytes are altered.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={ecdsaBusy}
+              onClick={() => void runWebCryptoEcdsaTest(false)}
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              Sign &amp; Verify Valid
+            </button>
+            <button
+              type="button"
+              disabled={ecdsaBusy}
+              onClick={() => void runWebCryptoEcdsaTest(true)}
+              className="px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              Test Tampered Payload
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-5 space-y-2">
+            <label htmlFor="ecdsa-challenge-input" className="block text-xs font-semibold text-zinc-700">
+              Attestation Challenge String
+            </label>
+            <input
+              id="ecdsa-challenge-input"
+              type="text"
+              value={ecdsaChallenge}
+              onChange={(e) => setEcdsaChallenge(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+            />
+          </div>
+          <div className="lg:col-span-7">
+            <pre className="p-4 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-xs overflow-x-auto leading-relaxed">
+              {ecdsaOutput}
             </pre>
           </div>
         </div>

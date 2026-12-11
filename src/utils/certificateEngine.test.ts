@@ -5,6 +5,7 @@ import { getCourseLessonIds } from './courseProgress';
 import {
   buildCourseCompletionLedger,
   buildEarnedCertificates,
+  buildMarkdownCredentialBadge,
   buildVerificationUrl,
   computeCredentialChecksum,
   computeCredentialSignature,
@@ -120,4 +121,23 @@ test('buildCourseCompletionLedger summarizes earned certifications and course co
   assert.equal(recLast?.statusLabel, 'NOT STARTED');
 });
 
+test('buildMarkdownCredentialBadge embeds course code, composite mark, and signed verification URL', () => {
+  const c0 = ALL_COURSES[0];
+  const certs = buildEarnedCertificates(
+    ALL_COURSES,
+    {
+      completedLessons: getCourseLessonIds(c0),
+      completedLabs: [c0.labId],
+      examScores: { [c0.id]: 94 },
+    },
+    'Elena Vance'
+  );
+  assert.equal(certs.length, 1);
 
+  const badge = buildMarkdownCredentialBadge(certs[0], 'https://redline.academy/');
+  assert.ok(badge.startsWith('[![Redline Academy '));
+  assert.ok(badge.includes(c0.code));
+  assert.ok(badge.includes(`${certs[0].compositeMark}%`));
+  assert.ok(badge.includes('https://redline.academy/?verify='));
+  assert.ok(badge.includes(encodeURIComponent(certs[0].signature)));
+});
