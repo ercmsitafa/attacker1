@@ -29,6 +29,13 @@ import {
   verifyRealWebAuthnAssertion,
 } from './src/utils/advancedCryptoEngine.ts';
 import { inspectMcpManifestPoisoning } from './src/utils/policyAndProtocolEngine.ts';
+import {
+  fetchLiveThreatFeedBundle,
+  readHostNetworkContext,
+  runExtractedIpPocAudit,
+  scanSubnetPeers,
+} from './src/utils/serverNetworkService.ts';
+import type { DiscoveredPeer } from './src/utils/networkScannerEngine.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1527,6 +1534,203 @@ async function startServer() {
       });
     } finally {
       clearTimeout(timer);
+    }
+  });
+
+  // =========================================================================
+  // LIVE GLOBAL THREAT FEEDS (CISA KEV + ABUSE.CH FEODO C2)
+  // =========================================================================
+  app.get('/api/threat-intel/live', async (req, res) => {
+    const force = req.query.refresh === '1';
+    try {
+      const bundle = await fetchLiveThreatFeedBundle(force);
+      res.json(bundle);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to retrieve live global threat feeds.',
+      });
+    }
+  });
+
+  // =========================================================================
+  // REAL NETWORK AUTO-DETECTION, SAME-NETWORK PEERS & EXTRACTED IP PoC
+  // =========================================================================
+  app.get('/api/network/context', async (req, res) => {
+    try {
+      const forwarded = req.headers['x-forwarded-for'];
+      const clientIpRaw =
+        typeof forwarded === 'string'
+          ? forwarded.split(',')[0]
+          : Array.isArray(forwarded)
+          ? forwarded[0]
+          : req.socket.remoteAddress || '127.0.0.1';
+
+      const ctx = await readHostNetworkContext(clientIpRaw);
+      const pairId =
+        typeof req.query.pairId === 'string' ? req.query.pairId.trim().toUpperCase().slice(0, 12) : '';
+      const token =
+        typeof req.query.token === 'string' ? req.query.token.trim().slice(0, 64) : '';
+
+      const pairedPeers: DiscoveredPeer[] = [];
+      if (pairId && token) {
+        const session = deviceBridgeSessions.get(pairId);
+        if (session && verifyBridgeToken(session, token)) {
+          for (const dev of Object.values(session.devices)) {
+            for (const ip of dev.localIps || []) {
+              if (!pairedPeers.some((p) => p.ip === ip)) {
+                pairedPeers.push({
+                  ip,
+                  hostname: dev.deviceName,
+                  mac: 'bridge-verified',
+                  vendor: dev.platform,
+                  source: 'lan-agent',
+                  latencyMs: 1.2,
+                  openPorts: [],
+                  osGuess: dev.platform,
+                  riskSummary: `Paired ${dev.deviceKind} telemetry active`,
+                });
+              }
+            }
+            const rawPeers = dev.hardwareSummary?.lanPeers;
+            if (Array.isArray(rawPeers)) {
+              for (const rp of rawPeers.slice(0, 64)) {
+                if (rp && typeof rp === 'object') {
+                  const rec = rp as Record<string, unknown>;
+                  const ip = typeof rec.ip === 'string' ? rec.ip.trim() : '';
+                  if (ip && !pairedPeers.some((p) => p.ip === ip)) {
+                    const openNums = Array.isArray(rec.ports)
+                      ? rec.ports.filter((n): n is number => typeof n === 'number')
+                      : [];
+                    pairedPeers.push({
+                      ip,
+                      hostname: typeof rec.hostname === 'string' ? rec.hostname : `lan-${ip.replace(/\./g, '-')}`,
+                      mac: typeof rec.mac === 'string' ? rec.mac : 'arp-discovered',
+                      vendor: typeof rec.vendor === 'string' ? rec.vendor : 'LAN Peer',
+                      source: 'lan-agent',
+                      latencyMs: typeof rec.latencyMs === 'number' ? rec.latencyMs : 2.0,
+                      openPorts: openNums.map((port) => ({
+                        port,
+                        open: true,
+                        service: `TCP/${port}`,
+                        latencyMs: 2.0,
+                        banner: '',
+                      })),
+                      osGuess: 'Local Subnet Peer',
+                      riskSummary: openNums.length ? `Open TCP ${openNums.join(', ')}` : 'Active LAN ARP/Ping peer',
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      res.json({ ...ctx, pairedPeers });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to detect network interfaces.',
+      });
+    }
+  });
+
+  app.post('/api/network/scan-subnet', async (req, res) => {
+    const clientIp = req.ip || 'local';
+    if (!checkRateLimit(`scan-${clientIp}`, 15)) {
+      res.status(429).json({ error: 'Subnet scan rate limit reached. Wait a moment before running another sweep.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const cidr = typeof body.cidr === 'string' ? body.cidr.trim().slice(0, 64) : '';
+    const ports = Array.isArray(body.ports)
+      ? body.ports.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 65535).slice(0, 10)
+      : undefined;
+
+    const pairId = typeof body.pairId === 'string' ? body.pairId.trim().toUpperCase().slice(0, 12) : '';
+    const token = typeof body.token === 'string' ? body.token.trim().slice(0, 64) : '';
+    const extraPeers: DiscoveredPeer[] = [];
+
+    if (pairId && token) {
+      const session = deviceBridgeSessions.get(pairId);
+      if (session && verifyBridgeToken(session, token)) {
+        for (const dev of Object.values(session.devices)) {
+          for (const ip of dev.localIps || []) {
+            extraPeers.push({
+              ip,
+              hostname: dev.deviceName,
+              mac: 'bridge-verified',
+              vendor: dev.platform,
+              source: 'lan-agent',
+              latencyMs: 1.0,
+              openPorts: [],
+              osGuess: dev.platform,
+              riskSummary: `Paired ${dev.deviceKind} telemetry`,
+            });
+          }
+          const rawPeers = dev.hardwareSummary?.lanPeers;
+          if (Array.isArray(rawPeers)) {
+            for (const rp of rawPeers.slice(0, 64)) {
+              if (rp && typeof rp === 'object') {
+                const rec = rp as Record<string, unknown>;
+                const ip = typeof rec.ip === 'string' ? rec.ip.trim() : '';
+                if (ip && !extraPeers.some((p) => p.ip === ip)) {
+                  const openNums = Array.isArray(rec.ports)
+                    ? rec.ports.filter((n): n is number => typeof n === 'number')
+                    : [];
+                  extraPeers.push({
+                    ip,
+                    hostname: typeof rec.hostname === 'string' ? rec.hostname : `lan-${ip.replace(/\./g, '-')}`,
+                    mac: typeof rec.mac === 'string' ? rec.mac : 'arp-discovered',
+                    vendor: typeof rec.vendor === 'string' ? rec.vendor : 'LAN Peer',
+                    source: 'lan-agent',
+                    latencyMs: typeof rec.latencyMs === 'number' ? rec.latencyMs : 2.0,
+                    openPorts: openNums.map((port) => ({
+                      port,
+                      open: true,
+                      service: `TCP/${port}`,
+                      latencyMs: 2.0,
+                      banner: '',
+                    })),
+                    osGuess: 'Local Subnet Peer',
+                    riskSummary: openNums.length ? `Open TCP ${openNums.join(', ')}` : 'Active LAN peer',
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    try {
+      const result = await scanSubnetPeers({ cidr, ports, extraPeers });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Subnet scan blocked or invalid.',
+      });
+    }
+  });
+
+  app.post('/api/network/poc-verify', async (req, res) => {
+    const clientIp = req.ip || 'local';
+    if (!checkRateLimit(`poc-${clientIp}`, 25)) {
+      res.status(429).json({ error: 'PoC verification rate limit exceeded. Wait a few seconds.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const target = typeof body.target === 'string' ? body.target.trim().slice(0, 255) : '';
+    const port = typeof body.port === 'number' && Number.isInteger(body.port) ? body.port : undefined;
+
+    try {
+      const report = await runExtractedIpPocAudit(target, port);
+      res.json(report);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to run PoC verification against extracted target.',
+      });
     }
   });
 

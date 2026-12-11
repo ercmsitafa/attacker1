@@ -4,6 +4,7 @@ import {
   Cpu,
   Flag,
   Play,
+  Radar,
   RotateCcw,
   Server,
   ShieldAlert,
@@ -12,6 +13,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { DeviceBridgeStudio } from './DeviceBridgeStudio';
+import { NetworkReconAndPocStudio } from './NetworkReconAndPocStudio';
 
 export interface RangeHostSummary {
   id: string;
@@ -35,7 +37,7 @@ interface TerminalLine {
 interface RemoteTerminalStudioProps {
   initialHostId?: string;
   initialCommand?: string;
-  initialMode?: 'remote' | 'compiler' | 'device-bridge';
+  initialMode?: 'remote' | 'compiler' | 'device-bridge' | 'network-recon';
   terminalVerbosity?: 'compact' | 'forensic';
   autoVerifyDefense?: boolean;
   onFlagCaptured?: (totalCaptured: number) => void;
@@ -452,7 +454,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   onFlagsSync,
   onLaunchLocalPairView,
 }) => {
-  const [studioMode, setStudioMode] = useState<'remote' | 'compiler' | 'device-bridge'>(
+  const [studioMode, setStudioMode] = useState<'remote' | 'compiler' | 'device-bridge' | 'network-recon'>(
     initialMode || 'remote'
   );
   const [toolkitTab, setToolkitTab] = useState<'recon' | 'forensics' | 'kernel' | 'defense'>('recon');
@@ -866,11 +868,11 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start md:self-auto">
+        <div className="grid grid-cols-2 sm:inline-flex gap-1 p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setStudioMode('remote')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'remote'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -882,7 +884,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           <button
             type="button"
             onClick={() => setStudioMode('compiler')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'compiler'
                 ? 'bg-[#DC2626] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -894,7 +896,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           <button
             type="button"
             onClick={() => setStudioMode('device-bridge')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'device-bridge'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -903,10 +905,31 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
             <Smartphone className="w-3.5 h-3.5" />
             <span>Device &amp; Hardware Bridge</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setStudioMode('network-recon')}
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              studioMode === 'network-recon'
+                ? 'bg-[#DC2626] text-white'
+                : 'text-zinc-700 hover:text-[#09090B]'
+            }`}
+          >
+            <Radar className="w-3.5 h-3.5" />
+            <span>Network &amp; IP PoC</span>
+          </button>
         </div>
       </div>
 
-      {studioMode === 'device-bridge' ? (
+      {studioMode === 'network-recon' ? (
+        <NetworkReconAndPocStudio
+          onOpenRange={(targetHostId, initialCmd) => {
+            setActiveHostId(targetHostId);
+            setStudioMode('remote');
+            if (initialCmd) setCmdInput(initialCmd);
+          }}
+          onOpenBridge={() => setStudioMode('device-bridge')}
+        />
+      ) : studioMode === 'device-bridge' ? (
         <DeviceBridgeStudio
           onLaunchLocalPairView={onLaunchLocalPairView}
           onPracticeHardwareRange={(targetHostId, initialCmd) => {

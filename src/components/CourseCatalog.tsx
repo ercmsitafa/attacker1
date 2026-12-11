@@ -12,6 +12,7 @@ import { getAllMatrixModules } from '../data/moduleMatrix';
 import { CourseDiagram } from './CourseDiagram';
 import { ModuleMatrixExplorer } from './ModuleMatrixExplorer';
 import { GlobalThreatMap } from './GlobalThreatMap';
+import { NetworkReconAndPocStudio } from './NetworkReconAndPocStudio';
 
 interface CourseCatalogProps {
   courses: Course[];
@@ -98,6 +99,11 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
     'Select a target machine and click "Run Live Probe" to query the native C++20 cyber-range kernel directly from the Home workbench.'
   );
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [extractedPocTarget, setExtractedPocTarget] = useState<{
+    ip: string;
+    label: string;
+    port?: number;
+  } | null>(null);
 
   const filteredCourses = useMemo(
     () =>
@@ -318,12 +324,22 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
         </div>
       </section>
 
-      {/* D3.js Real-Time Simulated Global Threat & Defacement Map */}
+      {/* D3.js Live Global Threat Feed & Red-Team Geospatial Telemetry */}
       <GlobalThreatMap
         defaultSpeed={userPreferences?.threatMapSpeed || '1x'}
         reducedMotion={Boolean(userPreferences?.reducedMotion)}
         onPracticeInRange={(hostId, cmd) => onOpenRange(hostId, cmd)}
         onSelectCourse={onSelectCourse}
+        onInspectExtractedIp={(ip, label, port) => setExtractedPocTarget({ ip, label, port })}
+      />
+
+      {/* Connected Network Auto-Detection, Same-Network Peer Scanner & Extracted IP PoC Workbench */}
+      <NetworkReconAndPocStudio
+        extractedIp={extractedPocTarget?.ip}
+        extractedContext={extractedPocTarget?.label}
+        extractedPort={extractedPocTarget?.port}
+        onOpenRange={(hostId, cmd) => onOpenRange(hostId, cmd)}
+        onOpenBridge={onOpenDeviceBridge}
       />
 
       {/* Interactive Home Remote Cyber-Range Quick Workbench */}

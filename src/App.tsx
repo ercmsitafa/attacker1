@@ -224,7 +224,7 @@ export default function App() {
 
   const [rangeHostId, setRangeHostId] = useState<string>('corp-web-01');
   const [rangeInitialCmd, setRangeInitialCmd] = useState<string>('');
-  const [rangeInitialMode, setRangeInitialMode] = useState<'remote' | 'compiler' | 'device-bridge'>('remote');
+  const [rangeInitialMode, setRangeInitialMode] = useState<'remote' | 'compiler' | 'device-bridge' | 'network-recon'>('remote');
   const [remoteFlagsCaptured, setRemoteFlagsCaptured] = useState<number>(0);
   const totalMatrixCount = getAllMatrixModules().length;
 
@@ -738,7 +738,7 @@ export default function App() {
   const handleOpenRange = (
     hostId?: string,
     initialCommand?: string,
-    mode: 'remote' | 'compiler' | 'device-bridge' = 'remote'
+    mode: 'remote' | 'compiler' | 'device-bridge' | 'network-recon' = 'remote'
   ) => {
     if (hostId) setRangeHostId(hostId);
     if (typeof initialCommand === 'string') setRangeInitialCmd(initialCommand);
