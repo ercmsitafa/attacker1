@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Play,
   Search,
   Terminal,
   X,
@@ -34,6 +35,14 @@ const MATRIX_TRACKS: (CourseTrack | 'All')[] = [
   'Systems & Memory',
 ];
 
+function getSessionIdForDrill(): string {
+  try {
+    return localStorage.getItem('redline_range_session_v1') || 'op_default';
+  } catch {
+    return 'op_default';
+  }
+}
+
 export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
   completedModuleIds,
   onToggleModuleComplete,
@@ -41,30 +50,90 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
 }) => {
   const [track, setTrack] = useState<CourseTrack | 'All'>('All');
   const [difficulty, setDifficulty] = useState<CourseDifficulty | 'All'>('All');
+  const [completionFilter, setCompletionFilter] = useState<'all' | 'remaining' | 'mastered'>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [activeModule, setActiveModule] = useState<MatrixModule | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [drillCommand, setDrillCommand] = useState('');
+  const [drillOutput, setDrillOutput] = useState<{
+    stdout: string;
+    stderr: string;
+    durationMs?: number;
+    capturedFlags?: string[];
+  } | null>(null);
+  const [drillBusy, setDrillBusy] = useState(false);
 
   const pageSize = 9;
+  const completedSet = useMemo(() => new Set(completedModuleIds), [completedModuleIds]);
 
-  const result = useMemo(
-    () =>
-      queryMatrixModules({
+  const result = useMemo(() => {
+    if (completionFilter === 'all') {
+      return queryMatrixModules({
         track,
         difficulty,
         query,
         page,
         pageSize,
-      }),
-    [track, difficulty, query, page]
-  );
-
-  const completedSet = useMemo(() => new Set(completedModuleIds), [completedModuleIds]);
+      });
+    }
+    const allMatched = queryMatrixModules({
+      track,
+      difficulty,
+      query,
+      page: 1,
+      pageSize: 2000,
+    });
+    const filtered = allMatched.items.filter((m) =>
+      completionFilter === 'mastered' ? completedSet.has(m.id) : !completedSet.has(m.id)
+    );
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const start = (safePage - 1) * pageSize;
+    return {
+      items: filtered.slice(start, start + pageSize),
+      totalMatched: filtered.length,
+      totalCatalogCount: allMatched.totalCatalogCount,
+      page: safePage,
+      totalPages,
+    };
+  }, [track, difficulty, completionFilter, query, page, completedSet]);
 
   const handleOpenModule = (mod: MatrixModule) => {
     setActiveModule(mod);
     setSelectedAnswer(null);
+    setDrillCommand(mod.commandExample);
+    setDrillOutput(null);
+  };
+
+  const runLiveModuleCommand = async () => {
+    if (!activeModule || !drillCommand.trim()) return;
+    setDrillBusy(true);
+    try {
+      const res = await fetch('/api/range/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: getSessionIdForDrill(),
+          hostId: activeModule.targetHostId,
+          command: drillCommand.trim(),
+        }),
+      });
+      const data = await res.json();
+      setDrillOutput({
+        stdout: data.stdout || '',
+        stderr: data.stderr || data.error || '',
+        durationMs: data.engineDurationMs,
+        capturedFlags: data.capturedFlags || [],
+      });
+    } catch (err) {
+      setDrillOutput({
+        stdout: '',
+        stderr: err instanceof Error ? err.message : 'Unable to reach range host API.',
+      });
+    } finally {
+      setDrillBusy(false);
+    }
   };
 
   return (
@@ -76,16 +145,16 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-mono font-semibold text-[#DC2626] mb-1.5">
-            COMPREHENSIVE TECHNICAL ENCYCLOPEDIA
+            COMPREHENSIVE TECHNICAL PRACTICE MATRIX
           </p>
           <h2
             id="matrix-heading"
             className="font-display text-2xl sm:text-3xl font-bold text-[#09090B] tracking-tight"
           >
-            {result.totalCatalogCount.toLocaleString()}-Module Cybersecurity Drill Matrix
+            {result.totalCatalogCount.toLocaleString()}-Module Interactive Practice Matrix
           </h2>
           <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
-            Browse every attack primitive, detection rule, and systems defense drill across 10 disciplines. Open any module to verify knowledge or launch directly into the C++20 remote range.
+            Filter attack primitives, detection rules, and systems defense drills across 10 tracks. Open any drill to run real commands inline against the remote C++20 range or launch the full terminal workspace.
           </p>
         </div>
         <div className="text-xs font-mono text-zinc-600 tabular-nums shrink-0">
@@ -154,6 +223,23 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
               <option value="Intermediate">Intermediate</option>
               <option value="Advanced">Advanced</option>
               <option value="Expert">Expert</option>
+            </select>
+
+            <label htmlFor="matrix-status" className="sr-only">
+              Filter modules by mastery status
+            </label>
+            <select
+              id="matrix-status"
+              value={completionFilter}
+              onChange={(e) => {
+                setCompletionFilter(e.target.value as 'all' | 'remaining' | 'mastered');
+                setPage(1);
+              }}
+              className="w-full sm:w-auto min-w-0 px-3 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+            >
+              <option value="all">All Drills</option>
+              <option value="remaining">Remaining</option>
+              <option value="mastered">Mastered</option>
             </select>
           </div>
         </div>
@@ -225,23 +311,74 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
             </div>
           </div>
 
-          <div className="p-4 rounded-lg bg-[#09090B] text-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="font-mono text-xs space-y-1 min-w-0">
-              <p className="text-zinc-400">
-                Remote Host Drill ({activeModule.targetHostId})
-              </p>
-              <code className="text-emerald-400 break-all">{activeModule.commandExample}</code>
+          {/* Live Inline Remote Range Execution */}
+          <div className="rounded-lg bg-[#09090B] text-zinc-100 border border-zinc-800 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-xs font-mono text-zinc-400">
+                Live Target Host: <strong className="text-zinc-100">{activeModule.targetHostId}</strong>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={drillBusy}
+                  onClick={() => void runLiveModuleCommand()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{drillBusy ? 'Executing...' : 'Execute Live on Host'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPracticeInRange(activeModule.targetHostId, drillCommand || activeModule.commandExample)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-100 rounded-lg transition-colors"
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>Open Full Range</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onPracticeInRange(activeModule.targetHostId, activeModule.commandExample)
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              <span>Run on Remote Computer</span>
-            </button>
+
+            <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2">
+              <span className="text-xs font-mono text-[#DC2626] select-none">$</span>
+              <input
+                type="text"
+                aria-label="Edit range command"
+                value={drillCommand}
+                onChange={(e) => setDrillCommand(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void runLiveModuleCommand();
+                  }
+                }}
+                className="flex-1 bg-transparent font-mono text-xs text-emerald-400 focus:outline-none"
+              />
+            </div>
+
+            {drillOutput && (
+              <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-3 font-mono text-xs space-y-2 max-h-56 overflow-y-auto">
+                {typeof drillOutput.durationMs === 'number' && (
+                  <p className="text-[11px] text-zinc-500">
+                    Executed on {activeModule.targetHostId} in {drillOutput.durationMs.toFixed(2)} ms
+                    {drillOutput.capturedFlags && drillOutput.capturedFlags.length > 0
+                      ? ` · Flags on host: ${drillOutput.capturedFlags.length}`
+                      : ''}
+                  </p>
+                )}
+                {drillOutput.stdout && (
+                  <pre className="whitespace-pre-wrap text-zinc-200 leading-relaxed">
+                    {drillOutput.stdout}
+                  </pre>
+                )}
+                {drillOutput.stderr && (
+                  <pre className="whitespace-pre-wrap text-red-400 leading-relaxed">
+                    {drillOutput.stderr}
+                  </pre>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Micro Verification Check */}

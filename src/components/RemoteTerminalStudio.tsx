@@ -173,6 +173,21 @@ int main() {
   return 0;
 }`,
   },
+  {
+    label: 'OOB Heap Overflow (ASan Trap)',
+    stdin: '',
+    code: `#include <iostream>
+#include <vector>
+#include <cstdint>
+
+int main() {
+  std::vector<uint32_t> ring_buf = {10, 20, 30, 40};
+  // Deliberate 1-element out-of-bounds read to trigger AddressSanitizer:
+  volatile uint32_t leaked = ring_buf[4];
+  std::cout << "Leaked adjacent heap word: " << leaked << "\\n";
+  return 0;
+}`,
+  },
 ];
 
 const RUST_PRESETS: { label: string; code: string }[] = [
@@ -470,6 +485,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
 
   const [cppCode, setCppCode] = useState(CPP_PRESETS[0].code);
   const [cppStdin, setCppStdin] = useState(CPP_PRESETS[0].stdin);
+  const [cppSanitizers, setCppSanitizers] = useState(true);
   const [cppResult, setCppResult] = useState<{
     compiled: boolean;
     stdout: string;
@@ -774,7 +790,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
       const res = await fetch('/api/sandbox/compile-cpp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: cppCode, stdin: cppStdin }),
+        body: JSON.stringify({ code: cppCode, stdin: cppStdin, enableSanitizers: cppSanitizers }),
       });
       const data = await res.json();
       setCppResult(data);
@@ -1272,9 +1288,20 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           {langTab === 'cpp' ? (
             <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-3">
-                <label htmlFor="cpp-editor" className="block text-xs font-semibold text-[#09090B]">
-                  C++20 Source Code (Compiled natively via g++ -std=c++20 -O2)
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="cpp-editor" className="block text-xs font-semibold text-[#09090B]">
+                    C++20 Source Code (Native g++ -std=c++20)
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-mono text-zinc-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={cppSanitizers}
+                      onChange={(e) => setCppSanitizers(e.target.checked)}
+                      className="rounded border-zinc-300 accent-[#DC2626]"
+                    />
+                    <span>-fsanitize=address,undefined</span>
+                  </label>
+                </div>
                 <textarea
                   id="cpp-editor"
                   rows={14}

@@ -23,6 +23,12 @@ import {
   DefenseTier,
   executeAttackDefenseSimulation,
 } from './src/utils/attackDefenseEngine.ts';
+import {
+  demonstrateAeadNonceReuse,
+  runRealHybridPqcKemExchange,
+  verifyRealWebAuthnAssertion,
+} from './src/utils/advancedCryptoEngine.ts';
+import { inspectMcpManifestPoisoning } from './src/utils/policyAndProtocolEngine.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -469,6 +475,7 @@ async function startServer() {
     const body = req.body as Record<string, unknown>;
     const code = typeof body.code === 'string' ? body.code : '';
     const stdin = typeof body.stdin === 'string' ? body.stdin.slice(0, 2048) : '';
+    const enableSanitizers = Boolean(body.enableSanitizers);
 
     const guard = validateCppSandboxSource(code);
     if (!guard.allowed) {
@@ -491,11 +498,15 @@ async function startServer() {
 
       fs.writeFileSync(srcPath, code, 'utf8');
 
+      const compileFlags = enableSanitizers
+        ? ['-std=c++20', '-O1', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-Wall', '-Wextra', srcPath, '-o', binPath]
+        : ['-std=c++20', '-O2', '-Wall', '-Wextra', '-pipe', srcPath, '-o', binPath];
+
       try {
         await execFileAsync(
           'g++',
-          ['-std=c++20', '-O2', '-Wall', '-Wextra', '-pipe', srcPath, '-o', binPath],
-          { timeout: 6000, maxBuffer: 64 * 1024 }
+          compileFlags,
+          { timeout: 10000, maxBuffer: 64 * 1024 }
         );
       } catch (compileErr) {
         const msg =
@@ -845,6 +856,138 @@ async function startServer() {
       totalInvariants: findings.length,
       hardened: passedCount === findings.length,
       findings,
+    });
+  });
+
+  // Real Node.js Hybrid Post-Quantum X25519 + Module-LWE KEM + Ed25519 Lab
+  app.post('/api/labs/pqc-kem-exchange', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const rawHybrid = String(body.hybridMode || 'X25519MLKEM768');
+    const hybridMode =
+      rawHybrid === 'RSA-2048' || rawHybrid === 'ML-KEM-768-ONLY'
+        ? rawHybrid
+        : 'X25519MLKEM768';
+    const foMode = body.foMode === 'early-abort' ? 'early-abort' : 'constant-time-fo';
+    const corruptCiphertextBit = Boolean(body.corruptCiphertextBit);
+    const result = runRealHybridPqcKemExchange({ hybridMode, foMode, corruptCiphertextBit });
+    res.json(result);
+  });
+
+  // Real Node.js FIDO2 / WebAuthn Binary AuthenticatorData + Origin RP-ID Verifier
+  app.post('/api/labs/webauthn-verify', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const expectedRpId =
+      typeof body.expectedRpId === 'string' && body.expectedRpId.trim()
+        ? body.expectedRpId.trim().slice(0, 128)
+        : 'redline.academy';
+    const expectedOrigin =
+      typeof body.expectedOrigin === 'string' && body.expectedOrigin.trim()
+        ? body.expectedOrigin.trim().slice(0, 200)
+        : 'https://redline.academy';
+    const claimedOrigin =
+      typeof body.claimedOrigin === 'string' && body.claimedOrigin.trim()
+        ? body.claimedOrigin.trim().slice(0, 200)
+        : expectedOrigin;
+    const tamperSignature = Boolean(body.tamperSignature);
+    const result = verifyRealWebAuthnAssertion({
+      expectedRpId,
+      expectedOrigin,
+      claimedOrigin,
+      tamperSignature,
+    });
+    res.json(result);
+  });
+
+  // Real AES-256-GCM IV/Nonce-Reuse XOR Plaintext Recovery Oracle
+  app.post('/api/labs/aead-nonce-reuse', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const plaintext1 =
+      typeof body.plaintext1 === 'string' && body.plaintext1.length > 0
+        ? body.plaintext1.slice(0, 256)
+        : 'session=alpha_token_1234';
+    const plaintext2 =
+      typeof body.plaintext2 === 'string' && body.plaintext2.length > 0
+        ? body.plaintext2.slice(0, 256)
+        : 'secret=master_flag_9999!';
+    const reuseSameNonce = Boolean(body.reuseSameNonce);
+    res.json(demonstrateAeadNonceReuse({ plaintext1, plaintext2, reuseSameNonce }));
+  });
+
+  // Real Ephemeral RSA-2048 RS256 vs HS256 Public-Key Confusion Exploit Engine
+  app.post('/api/labs/jwk-audit', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const attackMode = body.attackMode === 'rs256-legit' ? 'rs256-legit' : 'hs256-pubkey-confusion';
+    const strictRs256Pinning = Boolean(body.strictRs256Pinning);
+
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pubPem = publicKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+    const payloadB64 = Buffer.from(
+      JSON.stringify({ sub: 'operator_4021', role: attackMode === 'hs256-pubkey-confusion' ? 'superadmin' : 'analyst', iat: Math.floor(Date.now() / 1000) })
+    ).toString('base64url');
+
+    if (attackMode === 'rs256-legit') {
+      const headerB64 = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const sig = crypto.createSign('RSA-SHA256').update(`${headerB64}.${payloadB64}`).sign(privateKey, 'base64url');
+      const verified = crypto.createVerify('RSA-SHA256').update(`${headerB64}.${payloadB64}`).verify(publicKey, sig, 'base64url');
+      res.json({
+        attackMode,
+        strictRs256Pinning,
+        publicKeyPreview: `${pubPem.split('\n').slice(0, 2).join('\n')}...`,
+        token: `${headerB64}.${payloadB64}.${sig}`,
+        accepted: verified,
+        exploited: false,
+        verdict: verified
+          ? 'VERIFIED RS256: Authentic RSA-2048 signature verified against server public key.'
+          : 'RSA verification error.',
+      });
+      return;
+    }
+
+    const headerB64 = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const forgedHmac = crypto.createHmac('sha256', pubPem).update(`${headerB64}.${payloadB64}`).digest('base64url');
+
+    if (strictRs256Pinning) {
+      res.json({
+        attackMode,
+        strictRs256Pinning: true,
+        publicKeyPreview: `${pubPem.split('\n').slice(0, 2).join('\n')}...`,
+        token: `${headerB64}.${payloadB64}.${forgedHmac}`,
+        accepted: false,
+        exploited: false,
+        verdict: 'BLOCKED (HTTP 403): Verifier pinned asymmetric algorithms=["RS256"]; refused to pass RSA PEM public key to HMAC.',
+      });
+      return;
+    }
+
+    // Vulnerable path treats header alg literally and uses PEM public key as HMAC secret
+    const expected = crypto.createHmac('sha256', pubPem).update(`${headerB64}.${payloadB64}`).digest('base64url');
+    const matched = crypto.timingSafeEqual(Buffer.from(forgedHmac), Buffer.from(expected));
+    res.json({
+      attackMode,
+      strictRs256Pinning: false,
+      publicKeyPreview: `${pubPem.split('\n').slice(0, 2).join('\n')}...`,
+      token: `${headerB64}.${payloadB64}.${forgedHmac}`,
+      accepted: matched,
+      exploited: matched,
+      verdict: matched
+        ? 'EXPLOITED (RSA->HS256 CONFUSION): Signed superadmin JWT using public RSA PEM key as HMAC secret! Flag: RLA{rsa_hs256_key_confusion}'
+        : 'Verification failed.',
+    });
+  });
+
+  // Real SHA-256 MCP Tool Manifest Integrity Verifier
+  app.post('/api/labs/mcp-verify', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const pinnedManifest = typeof body.pinnedManifest === 'string' ? body.pinnedManifest.slice(0, 6000) : '';
+    const liveManifest = typeof body.liveManifest === 'string' ? body.liveManifest.slice(0, 6000) : '';
+    const pinnedSha256 = crypto.createHash('sha256').update(pinnedManifest.trim()).digest('hex');
+    const liveSha256 = crypto.createHash('sha256').update(liveManifest.trim()).digest('hex');
+    const inspection = inspectMcpManifestPoisoning(pinnedManifest, liveManifest);
+    res.json({
+      ...inspection,
+      pinnedSha256,
+      liveSha256,
+      hashMatch: pinnedSha256 === liveSha256,
     });
   });
 

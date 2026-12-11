@@ -88,9 +88,9 @@ export const Header: React.FC<HeaderProps> = ({
         <a
           href="/"
           onClick={(e) => handleNavClick(e, 'welcome')}
-          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-lg font-bold tracking-tight text-[#09090B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#DC2626]"
+          className="inline-flex items-center gap-1.5 sm:gap-2.5 font-display text-sm sm:text-lg font-bold tracking-tight text-[#09090B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#DC2626]"
         >
-          <RedlineLogoMark className="w-7 h-7 shrink-0" />
+          <RedlineLogoMark className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
           <span>Redline Academy</span>
         </a>
 
@@ -127,7 +127,7 @@ export const Header: React.FC<HeaderProps> = ({
         </nav>
 
         {/* Zone 3: Mobile/Tablet Icon Action Cluster + Desktop Account CTA */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Tablet & Mobile Icon Shortcuts (< lg) */}
           <a
             href={buildPathForView('catalog')}
@@ -135,7 +135,7 @@ export const Header: React.FC<HeaderProps> = ({
             title="Catalog"
             aria-current={isCatalogOrCourse ? 'page' : undefined}
             onClick={(e) => handleNavClick(e, 'catalog')}
-            className={`lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+            className={`lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg border transition-colors ${
               isCatalogOrCourse
                 ? 'bg-[#09090B] border-[#09090B] text-white'
                 : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
@@ -150,7 +150,7 @@ export const Header: React.FC<HeaderProps> = ({
             title="Attack & Defense"
             aria-current={activeView === 'attack-defense' ? 'page' : undefined}
             onClick={(e) => handleNavClick(e, 'attack-defense')}
-            className={`lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+            className={`lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg border transition-colors ${
               activeView === 'attack-defense'
                 ? 'bg-[#DC2626] border-[#DC2626] text-white'
                 : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
@@ -165,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
             title="Remote Range"
             aria-current={activeView === 'range' ? 'page' : undefined}
             onClick={(e) => handleNavClick(e, 'range')}
-            className={`lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+            className={`lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-lg border transition-colors ${
               activeView === 'range'
                 ? 'bg-[#DC2626] border-[#DC2626] text-white'
                 : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
@@ -196,7 +196,7 @@ export const Header: React.FC<HeaderProps> = ({
             title={accountLabel}
             aria-current={isProfileActive ? 'page' : undefined}
             onClick={(e) => handleNavClick(e, 'profile')}
-            className={`sm:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+            className={`sm:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors ${
               isProfileActive
                 ? 'bg-[#DC2626] border-[#DC2626] text-white'
                 : userEmail
@@ -230,7 +230,7 @@ export const Header: React.FC<HeaderProps> = ({
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav-drawer"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-lg border border-zinc-200 text-zinc-900 hover:bg-zinc-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626]"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 rounded-lg border border-zinc-200 text-zinc-900 hover:bg-zinc-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#DC2626]"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
