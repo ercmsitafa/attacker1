@@ -83,24 +83,24 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
     courses.find((c) => c.id === progress.activeCourseId) || courses[0];
 
   return (
-    <div className="py-8 lg:py-12 space-y-14">
+    <div className="py-6 sm:py-8 lg:py-12 space-y-10 sm:space-y-14">
       {/* 1. Primary Hero Anchor */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-        <div className="lg:col-span-6 bg-white border border-zinc-200 rounded-xl p-8 lg:p-10 flex flex-col justify-between">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+        <div className="lg:col-span-6 bg-white border border-zinc-200 rounded-xl p-5 sm:p-8 lg:p-10 flex flex-col justify-between">
           <div>
-            <p className="text-xs font-mono font-semibold text-[#DC2626] tracking-wide mb-4">
+            <p className="text-xs font-mono font-semibold text-[#DC2626] tracking-wide mb-3 sm:mb-4">
               REDLINE ACADEMY · SECURITY ENGINEERING PLATFORM
             </p>
             <h1
-              className="font-display font-bold text-[#09090B] tracking-tight leading-[1.06] mb-5 max-w-xl"
+              className="font-display font-bold text-[#09090B] tracking-tight leading-[1.08] mb-4 sm:mb-5 max-w-xl"
               style={{
-                fontSize: 'clamp(2.35rem, 4vw, 3.6rem)',
+                fontSize: 'clamp(1.85rem, 3.8vw, 3.6rem)',
                 textWrap: 'balance',
               }}
             >
               Engineer Real Cyber Defense From Silicon to Frontier AI.
             </h1>
-            <p className="text-base text-zinc-600 leading-relaxed max-w-xl mb-8">
+            <p className="text-sm sm:text-base text-zinc-600 leading-relaxed max-w-xl mb-6 sm:mb-8">
               Master offensive &amp; defensive security across {courses.length} full courses,{' '}
               {totalMatrixCount.toLocaleString()} technical drill modules, live C++20 cyber-range computers,
               direct phone &amp; hardware telemetry pairing, real global CVE intelligence, and QR-signed PDF credentials built for top-tier security engineering teams.
@@ -108,58 +108,58 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           </div>
 
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
               <button
                 type="button"
                 onClick={onEnterCatalog}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#09090B] rounded-lg hover:bg-[#DC2626] transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#09090B] rounded-lg hover:bg-[#DC2626] transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 <span>Explore {courses.length} Courses &amp; {totalMatrixCount.toLocaleString()} Modules</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onOpenRange('device-bridge')}
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
               >
-                <Smartphone className="w-4 h-4" />
+                <Smartphone className="w-4 h-4 shrink-0" />
                 <span>Connect Phone or Computer</span>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 pt-1 text-xs font-semibold text-zinc-700">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 pt-1 text-xs font-semibold text-zinc-700">
               <button
                 type="button"
                 onClick={() => onOpenRange('remote')}
-                className="inline-flex items-center gap-1.5 hover:text-[#DC2626] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-[#DC2626] transition-colors whitespace-nowrap"
               >
-                <Terminal className="w-3.5 h-3.5 text-[#DC2626]" />
+                <Terminal className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                 <span>Open C++20 Remote Hosts</span>
               </button>
               <button
                 type="button"
                 onClick={() => onOpenLabs('intel')}
-                className="inline-flex items-center gap-1.5 hover:text-[#DC2626] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-[#DC2626] transition-colors whitespace-nowrap"
               >
-                <Radar className="w-3.5 h-3.5 text-[#DC2626]" />
+                <Radar className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                 <span>Global OSV CVE &amp; Rule Engine</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenAssessments}
-                className="inline-flex items-center gap-1.5 hover:text-[#DC2626] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-[#DC2626] transition-colors whitespace-nowrap"
               >
-                <Award className="w-3.5 h-3.5 text-[#DC2626]" />
+                <Award className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                 <span>QR-Signed PDF Certificates</span>
               </button>
               {onOpenCompetitions && (
                 <button
                   type="button"
                   onClick={onOpenCompetitions}
-                  className="inline-flex items-center gap-1.5 hover:text-[#DC2626] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-[#DC2626] transition-colors whitespace-nowrap"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#DC2626]" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                   <span>Online CTF Competitions</span>
                 </button>
               )}
@@ -168,7 +168,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
         </div>
 
         <div className="lg:col-span-6">
-          <div className="h-full min-h-[300px] lg:min-h-[430px] rounded-xl overflow-hidden border border-zinc-200 bg-[#09090B] relative">
+          <div className="h-full aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[430px] rounded-xl overflow-hidden border border-zinc-200 bg-[#09090B] relative">
             {!heroImgError ? (
               <img
                 src="/src/assets/images/welcome_security_datacenter_1796979458571.jpg"
@@ -178,17 +178,17 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center p-10 text-white">
-                <p className="font-display text-xl font-bold">
+              <div className="w-full h-full flex items-center justify-center p-8 sm:p-10 text-white">
+                <p className="font-display text-lg sm:text-xl font-bold text-center">
                   Redline Academy Security Engineering Operations
                 </p>
               </div>
             )}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-6 pt-12 text-white">
-              <p className="text-xs font-mono font-semibold text-white/90 mb-1">
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent p-4 sm:p-6 pt-12 text-white">
+              <p className="text-[11px] sm:text-xs font-mono font-semibold text-white/90 mb-1">
                 PRACTICE · TELEMETRY · CREDENTIAL VERIFICATION
               </p>
-              <p className="text-sm font-medium text-white max-w-lg">
+              <p className="text-xs sm:text-sm font-medium text-white max-w-lg line-clamp-2">
                 Continue in {activeCourse.code}: {activeCourse.title} or launch any of the 20 isolated labs and 8 live C++20 targets.
               </p>
             </div>
@@ -198,28 +198,28 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
 
       {/* 2. Quantitative Proof Strip */}
       <section aria-label="Platform Capabilities Summary">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="bg-white p-5 sm:p-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Curriculum Architecture</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               {courses.length} Courses · {totalMatrixCount.toLocaleString()} Drills
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Hardware &amp; Host Integration</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               QR Phone · WebUSB · TLS
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Global Vulnerability Intel</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#DC2626] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#DC2626] tabular-nums leading-snug">
               Live OSV CVEs · 20 Labs
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Your Verified Progress</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               {progress.completedLessons.length} Lessons · {remoteFlagsCaptured} Flags
             </p>
           </div>
@@ -243,7 +243,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
           <button
             type="button"
             onClick={onOpenPaths}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] hover:text-[#DC2626] transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] hover:text-[#DC2626] transition-colors shrink-0 self-start sm:self-auto"
           >
             <span>View All 11 Career Skill Paths</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -253,8 +253,8 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Capability Card 1: Real Device & Phone Integration */}
           <article className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl overflow-hidden flex flex-col justify-between">
-            <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-              <div className="md:col-span-5 min-h-[220px] bg-zinc-100">
+            <div className="grid grid-cols-1 md:grid-cols-12 items-stretch h-full">
+              <div className="md:col-span-5 aspect-[16/10] md:aspect-auto md:min-h-[220px] bg-zinc-100">
                 {!hwImgError ? (
                   <img
                     src="/src/assets/images/hardware_bridge_lab_1796979458584.jpg"

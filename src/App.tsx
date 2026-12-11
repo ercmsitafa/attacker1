@@ -734,8 +734,11 @@ export default function App() {
                 null
               }
               learnerHandle={profile.handle}
+              learnerEmail={profile.email}
               learnerTitle={profile.title}
               learnerOrganization={profile.organization}
+              learnerGithub={profile.lmsGoals?.githubHandle}
+              learnerLinkedIn={profile.lmsGoals?.linkedinHandle}
               onRecordExamScore={handleRecordExamScore}
               onOpenCourse={handleSelectCourse}
               onOpenLab={handleLaunchLab}

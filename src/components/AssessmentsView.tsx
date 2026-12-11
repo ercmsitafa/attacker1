@@ -30,6 +30,7 @@ import {
   buildVerificationUrl,
   exportCertificateToPdf,
   exportDiplomaToPdf,
+  exportPortfolioSummaryPdf,
   exportTranscriptToPdf,
   generateQrDataUrl,
   renderCertificatePngWithQr,
@@ -45,8 +46,11 @@ interface AssessmentsViewProps {
   progress: LearningProgressState;
   learnerName: string | null;
   learnerHandle?: string;
+  learnerEmail?: string;
   learnerTitle?: string;
   learnerOrganization?: string;
+  learnerGithub?: string;
+  learnerLinkedIn?: string;
   onRecordExamScore: (courseId: string, scorePercent: number) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenLab?: (labId: Course['labId']) => void;
@@ -86,8 +90,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   progress,
   learnerName,
   learnerHandle,
+  learnerEmail,
   learnerTitle,
   learnerOrganization,
+  learnerGithub,
+  learnerLinkedIn,
   onRecordExamScore,
   onOpenCourse,
   onOpenLab,
@@ -114,6 +121,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [transcriptBusy, setTranscriptBusy] = useState(false);
+  const [summaryPdfBusy, setSummaryPdfBusy] = useState(false);
   const [copiedVerifyUrl, setCopiedVerifyUrl] = useState(false);
 
   // Sync recipient name if profile certificateName updates from Account Hub
@@ -327,6 +335,29 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
     }
   };
 
+  const handleDownloadPortfolioSummary = async () => {
+    setSummaryPdfBusy(true);
+    try {
+      await exportPortfolioSummaryPdf({
+        recipientName: customRecipient,
+        handle: learnerHandle || 'operator',
+        email: learnerEmail,
+        title: learnerTitle || 'Security Engineer',
+        organization: learnerOrganization || 'Independent Lab',
+        githubHandle: learnerGithub,
+        linkedinHandle: learnerLinkedIn,
+        courses,
+        paths,
+        progress,
+        earnedCertificates,
+        earnedDiplomas,
+        scope: 'all',
+      });
+    } finally {
+      setSummaryPdfBusy(false);
+    }
+  };
+
   const handleCopyVerifyLink = (cert: EarnedCertificate) => {
     const url = buildVerificationUrl(window.location.origin, cert);
     void navigator.clipboard?.writeText(url);
@@ -357,7 +388,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0 max-w-full">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
           <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
             <button
               type="button"
@@ -385,12 +416,21 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
           </div>
           <button
             type="button"
+            disabled={summaryPdfBusy}
+            onClick={() => void handleDownloadPortfolioSummary()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{summaryPdfBusy ? 'Exporting...' : 'Certs & Courses PDF'}</span>
+          </button>
+          <button
+            type="button"
             disabled={transcriptBusy}
             onClick={() => void handleDownloadTranscript()}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-white border border-zinc-300 hover:border-[#09090B] rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-white border border-zinc-300 hover:border-[#09090B] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
           >
             <FileText className="w-3.5 h-3.5 text-[#DC2626]" />
-            <span>{transcriptBusy ? 'Exporting...' : 'Official Transcript PDF'}</span>
+            <span>{transcriptBusy ? 'Exporting...' : 'Transcript PDF'}</span>
           </button>
           <span className="text-xs font-mono text-zinc-700 tabular-nums whitespace-nowrap">
             {earnedCertificates.length}/{courses.length} Certs · {earnedCertificates.reduce((s, c) => s + c.cpeCredits, 0)} CPE

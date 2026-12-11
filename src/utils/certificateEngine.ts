@@ -1043,3 +1043,474 @@ export async function exportTranscriptToPdf(input: TranscriptExportInput): Promi
   doc.save(`REDLINE-TRANSCRIPT-${(input.handle || 'operator').toUpperCase()}-${issuedDate}.pdf`);
 }
 
+export interface CourseCompletionRecord {
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  track: CourseTrack;
+  difficulty: string;
+  durationHours: number;
+  completedLessons: number;
+  totalLessons: number;
+  labCompleted: boolean;
+  examBestScore: number | null;
+  percentComplete: number;
+  certificateEarned: boolean;
+  credentialId: string | null;
+  compositeMark: number | null;
+  statusLabel: 'CERTIFIED' | 'IN PROGRESS' | 'NOT STARTED';
+}
+
+export function buildCourseCompletionLedger(
+  courses: Course[],
+  progress: LearningProgressState,
+  earnedCertificates: EarnedCertificate[]
+): CourseCompletionRecord[] {
+  const certMap = new Map<string, EarnedCertificate>();
+  for (const cert of earnedCertificates) {
+    certMap.set(cert.courseId, cert);
+  }
+
+  return courses.map((course) => {
+    const sum = computeCourseCompletion(course, progress);
+    const cert = certMap.get(course.id);
+    const statusLabel: CourseCompletionRecord['statusLabel'] = sum.certificateEarned
+      ? 'CERTIFIED'
+      : sum.percentComplete > 0 || (sum.examBestScore !== null && sum.examBestScore > 0)
+      ? 'IN PROGRESS'
+      : 'NOT STARTED';
+
+    return {
+      courseId: course.id,
+      courseCode: course.code,
+      courseTitle: course.title,
+      track: course.track,
+      difficulty: course.difficulty,
+      durationHours: course.durationHours,
+      completedLessons: sum.completedLessonsCount,
+      totalLessons: sum.totalLessonsCount,
+      labCompleted: sum.labCompleted,
+      examBestScore: sum.examBestScore,
+      percentComplete: sum.percentComplete,
+      certificateEarned: sum.certificateEarned,
+      credentialId: cert?.credentialId ?? null,
+      compositeMark: cert?.compositeMark ?? null,
+      statusLabel,
+    };
+  });
+}
+
+export interface PortfolioSummaryExportInput {
+  recipientName: string;
+  handle: string;
+  email?: string;
+  title: string;
+  organization: string;
+  githubHandle?: string;
+  linkedinHandle?: string;
+  courses: Course[];
+  paths: SkillPath[];
+  progress: LearningProgressState;
+  earnedCertificates: EarnedCertificate[];
+  earnedDiplomas: { path: SkillPath; credentialId: string; signature: string; avgScore: number }[];
+  scope?: 'all' | 'active-and-earned' | 'earned-only';
+}
+
+export async function exportPortfolioSummaryPdf(
+  input: PortfolioSummaryExportInput
+): Promise<void> {
+  const cleanName = input.recipientName.trim() || 'Security Practitioner';
+  const issuedDate = new Date().toISOString().slice(0, 10);
+  const scope = input.scope || 'all';
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'a4',
+  });
+
+  const w = doc.internal.pageSize.getWidth(); // 595.28
+  const h = doc.internal.pageSize.getHeight(); // 841.89
+  const marginX = 36;
+  const maxY = h - 72;
+
+  const ledger = buildCourseCompletionLedger(
+    input.courses,
+    input.progress,
+    input.earnedCertificates
+  );
+
+  const visibleLedger =
+    scope === 'earned-only'
+      ? ledger.filter((r) => r.certificateEarned)
+      : scope === 'active-and-earned'
+      ? ledger.filter((r) => r.statusLabel !== 'NOT STARTED')
+      : ledger;
+
+  const totalLessonsCompleted = ledger.reduce((s, r) => s + r.completedLessons, 0);
+  const totalLessonsCount = ledger.reduce((s, r) => s + r.totalLessons, 0);
+  const totalLabsPassed = ledger.filter((r) => r.labCompleted).length;
+  const totalCpe = input.earnedCertificates.reduce((s, c) => s + c.cpeCredits, 0);
+  const totalCeu = Number(
+    input.earnedCertificates.reduce((s, c) => s + c.ceuCredits, 0).toFixed(1)
+  );
+  const overallCurriculumPct =
+    ledger.length > 0
+      ? Math.round(ledger.reduce((s, r) => s + r.percentComplete, 0) / ledger.length)
+      : 0;
+  const flagsCount = (input.progress.capturedFlags || []).length;
+  const ctfCount = (input.progress.solvedChallenges || []).length;
+
+  const drawPageChrome = (isContinuation: boolean) => {
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, w, h, 'F');
+
+    if (!isContinuation) {
+      doc.setFillColor(9, 9, 11);
+      doc.rect(0, 0, w, 90, 'F');
+      doc.setFillColor(220, 38, 38);
+      doc.rect(0, 90, w, 4, 'F');
+
+      doc.setFillColor(220, 38, 38);
+      doc.roundedRect(marginX, 21, 42, 46, 5, 5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(22);
+      doc.text('R', marginX + 13, 52);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15.5);
+      doc.text('REDLINE ACADEMY · CERTIFICATIONS & COURSE COMPLETION SUMMARY', 92, 42);
+      doc.setTextColor(212, 212, 216);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.5);
+      doc.text(
+        `VERIFIED LEARNING PORTFOLIO RECORD · ISSUED ${issuedDate} · SCOPE: ${scope.toUpperCase()}`,
+        92,
+        60
+      );
+    } else {
+      doc.setFillColor(9, 9, 11);
+      doc.rect(0, 0, w, 38, 'F');
+      doc.setFillColor(220, 38, 38);
+      doc.rect(0, 38, w, 2.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(`REDLINE ACADEMY · CREDENTIAL & COURSE SUMMARY · ${cleanName}`, marginX, 24);
+    }
+  };
+
+  let y = 114;
+  drawPageChrome(false);
+
+  // Learner Profile Summary Header
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text(cleanName, marginX, y);
+  y += 16;
+
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(82, 82, 91);
+  const identityParts = [
+    `@${input.handle || 'operator'}`,
+    input.title || 'Security Engineer',
+    input.organization || 'Independent Lab',
+  ];
+  if (input.email) identityParts.push(input.email);
+  doc.text(identityParts.join('  ·  '), marginX, y, { maxWidth: w - marginX * 2 });
+  y += 13;
+
+  if (input.githubHandle || input.linkedinHandle) {
+    const socialParts: string[] = [];
+    if (input.githubHandle) socialParts.push(`GitHub: ${input.githubHandle}`);
+    if (input.linkedinHandle) socialParts.push(`LinkedIn: ${input.linkedinHandle}`);
+    doc.text(socialParts.join('  ·  '), marginX, y);
+    y += 14;
+  } else {
+    y += 4;
+  }
+
+  // Executive Metrics Card Grid
+  doc.setFillColor(250, 250, 250);
+  doc.setDrawColor(228, 228, 231);
+  doc.rect(marginX, y, w - marginX * 2, 62, 'FD');
+
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(
+    `EARNED CERTIFICATES: ${input.earnedCertificates.length}/${input.courses.length}`,
+    marginX + 12,
+    y + 20
+  );
+  doc.text(`TRACK DIPLOMAS: ${input.earnedDiplomas.length}/${input.paths.length}`, marginX + 205, y + 20);
+  doc.text(`CPE CREDITS: ${totalCpe} HRS (${totalCeu} CEU)`, marginX + 365, y + 20);
+
+  doc.setTextColor(63, 63, 70);
+  doc.setFont('courier', 'normal');
+  doc.text(
+    `CURRICULUM COMPLETION: ${overallCurriculumPct}%   ·   LESSONS: ${totalLessonsCompleted}/${totalLessonsCount}   ·   LABS PASSED: ${totalLabsPassed}/${input.courses.length}`,
+    marginX + 12,
+    y + 37
+  );
+  doc.text(
+    `CYBER RANGE FLAGS: ${flagsCount}/24   ·   COMPETITION SOLVES: ${ctfCount} (${input.progress.competitionPoints || 0} XP)   ·   STREAK: ${input.progress.streakDays || 1}D`,
+    marginX + 12,
+    y + 52
+  );
+  y += 82;
+
+  const ensureRoom = (neededHeight: number, repeatTableHeader?: () => void) => {
+    if (y + neededHeight > maxY) {
+      doc.addPage();
+      drawPageChrome(true);
+      y = 62;
+      if (repeatTableHeader) repeatTableHeader();
+    }
+  };
+
+  // Section 1: Earned Certifications
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.text(`1. EARNED COURSE CERTIFICATIONS (${input.earnedCertificates.length})`, marginX, y);
+  y += 10;
+
+  const drawCertTableHeader = () => {
+    doc.setFillColor(9, 9, 11);
+    doc.rect(marginX, y, w - marginX * 2, 20, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.5);
+    doc.text('CODE', marginX + 8, y + 13);
+    doc.text('CERTIFIED COURSE & STANDARDS', marginX + 58, y + 13);
+    doc.text('EXAM', marginX + 312, y + 13);
+    doc.text('MARK / TIER', marginX + 350, y + 13);
+    doc.text('CPE', marginX + 425, y + 13);
+    doc.text('SERIAL ID', marginX + 455, y + 13);
+    y += 26;
+  };
+
+  if (input.earnedCertificates.length === 0) {
+    doc.setFillColor(250, 250, 250);
+    doc.setDrawColor(228, 228, 231);
+    doc.rect(marginX, y, w - marginX * 2, 34, 'FD');
+    doc.setTextColor(113, 113, 122);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(
+      'No verified course certificates issued yet. Complete a course syllabus, pass its hands-on lab, and score 80%+ on the exam to unlock credentials.',
+      marginX + 10,
+      y + 20,
+      { maxWidth: w - marginX * 2 - 20 }
+    );
+    y += 50;
+  } else {
+    drawCertTableHeader();
+    input.earnedCertificates.forEach((cert, idx) => {
+      ensureRoom(38, drawCertTableHeader);
+      if (idx % 2 === 1) {
+        doc.setFillColor(250, 250, 250);
+        doc.rect(marginX, y - 10, w - marginX * 2, 32, 'F');
+      }
+      doc.setTextColor(220, 38, 38);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8);
+      doc.text(cert.courseCode, marginX + 8, y);
+
+      doc.setTextColor(9, 9, 11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(cert.courseTitle.slice(0, 44), marginX + 58, y);
+
+      doc.setFont('courier', 'normal');
+      doc.text(`${cert.examScore}%`, marginX + 312, y);
+      doc.setTextColor(21, 128, 61);
+      doc.setFont('courier', 'bold');
+      doc.text(`${cert.compositeMark}% (${cert.gradeBand})`, marginX + 350, y);
+
+      doc.setTextColor(9, 9, 11);
+      doc.setFont('courier', 'normal');
+      doc.text(`${cert.cpeCredits}h`, marginX + 425, y);
+      doc.text(cert.credentialId.slice(0, 16), marginX + 455, y);
+
+      y += 11;
+      doc.setTextColor(113, 113, 122);
+      doc.setFontSize(6.8);
+      doc.text(
+        `${cert.internationalTier} · ${cert.nistNiceRole} · Issued ${cert.issuedDate}`.slice(0, 96),
+        marginX + 58,
+        y
+      );
+      y += 11;
+      doc.setDrawColor(238, 238, 240);
+      doc.line(marginX, y, w - marginX, y);
+      y += 12;
+    });
+    y += 8;
+  }
+
+  // Earned Specialization Diplomas (if any)
+  if (input.earnedDiplomas.length > 0) {
+    ensureRoom(50);
+    doc.setTextColor(9, 9, 11);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text(`SPECIALIZATION TRACK DIPLOMAS (${input.earnedDiplomas.length})`, marginX, y);
+    y += 14;
+    for (const dip of input.earnedDiplomas) {
+      ensureRoom(24);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(21, 128, 61);
+      doc.text('DIPLOMA', marginX + 6, y);
+      doc.setTextColor(9, 9, 11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`${dip.path.title} (${dip.path.role})`, marginX + 58, y);
+      doc.setFont('courier', 'normal');
+      doc.text(`Avg ${dip.avgScore}% · ${dip.credentialId}`, marginX + 360, y);
+      y += 16;
+    }
+    y += 10;
+  }
+
+  // Section 2: Course Completion Records
+  ensureRoom(65);
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.text(`2. COURSE COMPLETION RECORDS (${visibleLedger.length} COURSES)`, marginX, y);
+  y += 10;
+
+  const drawCompletionHeader = () => {
+    doc.setFillColor(9, 9, 11);
+    doc.rect(marginX, y, w - marginX * 2, 20, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.5);
+    doc.text('CODE', marginX + 8, y + 13);
+    doc.text('COURSE TITLE & TRACK', marginX + 58, y + 13);
+    doc.text('LESSONS', marginX + 295, y + 13);
+    doc.text('LAB', marginX + 345, y + 13);
+    doc.text('EXAM', marginX + 392, y + 13);
+    doc.text('COMP', marginX + 432, y + 13);
+    doc.text('STATUS', marginX + 470, y + 13);
+    y += 26;
+  };
+
+  if (visibleLedger.length === 0) {
+    doc.setTextColor(113, 113, 122);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text('No course completion records match the selected export filter scope.', marginX, y + 14);
+    y += 30;
+  } else {
+    drawCompletionHeader();
+    visibleLedger.forEach((rec, idx) => {
+      ensureRoom(30, drawCompletionHeader);
+      if (idx % 2 === 1) {
+        doc.setFillColor(250, 250, 250);
+        doc.rect(marginX, y - 10, w - marginX * 2, 24, 'F');
+      }
+      doc.setTextColor(220, 38, 38);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7.8);
+      doc.text(rec.courseCode, marginX + 8, y);
+
+      doc.setTextColor(9, 9, 11);
+      doc.setFont('helvetica', 'bold');
+      doc.text(rec.courseTitle.slice(0, 42), marginX + 58, y);
+
+      doc.setFont('courier', 'normal');
+      doc.text(`${rec.completedLessons}/${rec.totalLessons}`, marginX + 295, y);
+
+      if (rec.labCompleted) {
+        doc.setTextColor(21, 128, 61);
+        doc.text('PASS', marginX + 345, y);
+      } else {
+        doc.setTextColor(113, 113, 122);
+        doc.text('PEND', marginX + 345, y);
+      }
+
+      doc.setTextColor(9, 9, 11);
+      doc.text(rec.examBestScore !== null ? `${rec.examBestScore}%` : '—', marginX + 392, y);
+      doc.text(`${rec.percentComplete}%`, marginX + 432, y);
+
+      if (rec.statusLabel === 'CERTIFIED') {
+        doc.setTextColor(21, 128, 61);
+        doc.setFont('courier', 'bold');
+      } else if (rec.statusLabel === 'IN PROGRESS') {
+        doc.setTextColor(217, 119, 6);
+        doc.setFont('courier', 'bold');
+      } else {
+        doc.setTextColor(113, 113, 122);
+        doc.setFont('courier', 'normal');
+      }
+      doc.text(rec.statusLabel, marginX + 470, y);
+
+      y += 10;
+      doc.setTextColor(113, 113, 122);
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(6.6);
+      doc.text(`${rec.track} · ${rec.difficulty} · ${rec.durationHours} hrs`, marginX + 58, y);
+      y += 9;
+      doc.setDrawColor(238, 238, 240);
+      doc.line(marginX, y, w - marginX, y);
+      y += 11;
+    });
+  }
+
+  // Board Attestation & QR Seal Footer on final page
+  ensureRoom(105);
+  const sealY = Math.max(y + 12, h - 110);
+  doc.setDrawColor(212, 212, 216);
+  doc.line(marginX, sealY, w - marginX, sealY);
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Dr. M. Vance — Director of Offensive Research', marginX, sealY + 24);
+  doc.text('E. Sato — Chief Systems & Cryptography Architect', marginX, sealY + 40);
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(113, 113, 122);
+  doc.text(
+    'Verified International Certifications & Course Completion Summary · Redline Academy',
+    marginX,
+    sealY + 60
+  );
+
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'https://redline.academy';
+    const primaryCert = input.earnedCertificates[0];
+    const verifyUrl = primaryCert
+      ? buildVerificationUrl(base, primaryCert)
+      : `${base.replace(/\/+$/, '')}/assessments`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      width: 160,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+    });
+    doc.setDrawColor(9, 9, 11);
+    doc.rect(w - 112, sealY + 10, 76, 76);
+    doc.addImage(qrDataUrl, 'PNG', w - 108, sealY + 14, 68, 68);
+  } catch {
+    // Ignore headless QR error
+  }
+
+  // Add subtle Page X of Y numbering across all generated pages
+  const pageCount = doc.getNumberOfPages();
+  for (let p = 1; p <= pageCount; p++) {
+    doc.setPage(p);
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(113, 113, 122);
+    doc.text(`PAGE ${p} OF ${pageCount}`, w - marginX - 56, h - 18);
+  }
+
+  doc.save(
+    `REDLINE-CERTS-COMPLETIONS-${(input.handle || 'operator').toUpperCase()}-${issuedDate}.pdf`
+  );
+}
+

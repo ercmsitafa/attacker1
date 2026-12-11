@@ -300,22 +300,22 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
       className="bg-white border border-zinc-200 rounded-xl overflow-hidden"
     >
       {/* Top Toolbar */}
-      <div className="px-6 py-4 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="px-4 sm:px-6 py-4 border-b border-zinc-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono font-semibold text-[#DC2626]">
-            <Activity className="w-3.5 h-3.5" />
+            <Activity className="w-3.5 h-3.5 shrink-0" />
             <span>SIMULATED GLOBAL THREAT TELEMETRY · D3.JS GEOSPATIAL ENGINE</span>
           </div>
-          <h2 id="global-threat-map-heading" className="font-display text-xl font-bold text-[#09090B] mt-0.5">
+          <h2 id="global-threat-map-heading" className="font-display text-lg sm:text-xl font-bold text-[#09090B] mt-0.5">
             Live Simulated Red-Team Intrusions &amp; Defacement Feed
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
           <div
             role="group"
             aria-label="Filter simulated threat events"
-            className="inline-flex flex-wrap p-1 bg-zinc-100 border border-zinc-200 rounded-lg"
+            className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg"
           >
             {(
               [
@@ -330,7 +330,7 @@ export const GlobalThreatMap: React.FC<GlobalThreatMapProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterCategory(tab.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   filterCategory === tab.id
                     ? 'bg-[#09090B] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'

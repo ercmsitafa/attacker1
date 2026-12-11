@@ -131,12 +131,12 @@ export const LabsHub: React.FC<LabsHubProps> = ({
             Practice packet forensics, web &amp; HTTP/2 smuggling exploitation, SIEM Sigma engineering, PQC lattice cryptography, container breakouts, CI/CD SLSA, kernel BYOVD/C2 detection, 5G/GNSS/CAN, smart-contract/ZK verification, autonomous MCP agent guardrails, and native C++20/Rust safety.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+        <div className="flex flex-wrap items-center gap-3 shrink-0 max-w-full">
+          <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
             <button
               type="button"
               onClick={() => setHubFocus('sandboxes')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 hubFocus === 'sandboxes'
                   ? 'bg-[#09090B] text-white'
                   : 'text-zinc-700 hover:text-[#09090B]'
@@ -147,7 +147,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({
             <button
               type="button"
               onClick={() => setHubFocus('intel')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 hubFocus === 'intel'
                   ? 'bg-[#DC2626] text-white'
                   : 'text-zinc-700 hover:text-[#09090B]'

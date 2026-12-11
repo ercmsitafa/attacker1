@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ALL_COURSES } from '../data/curriculumIndex';
 import { getCourseLessonIds } from './courseProgress';
 import {
+  buildCourseCompletionLedger,
   buildEarnedCertificates,
   buildVerificationUrl,
   computeCredentialChecksum,
@@ -91,4 +92,32 @@ test('practical flags and competition solves apply verified bonus capped at 100 
   assert.ok(aiStd.nistNiceRole.includes('AI'));
   assert.ok(aiStd.mitreFocus.includes('ATLAS'));
 });
+
+test('buildCourseCompletionLedger summarizes earned certifications and course completion records', () => {
+  const c0 = ALL_COURSES[0];
+  const c1 = ALL_COURSES[1];
+  const c0Lessons = getCourseLessonIds(c0);
+  const c1Lessons = getCourseLessonIds(c1);
+
+  const progress = {
+    completedLessons: [...c0Lessons, c1Lessons[0]],
+    completedLabs: [c0.labId],
+    examScores: { [c0.id]: 92 },
+  };
+  const certs = buildEarnedCertificates(ALL_COURSES, progress, 'Alex Mercer');
+  const ledger = buildCourseCompletionLedger(ALL_COURSES, progress, certs);
+
+  assert.equal(ledger.length, ALL_COURSES.length);
+  const rec0 = ledger.find((r) => r.courseId === c0.id);
+  const rec1 = ledger.find((r) => r.courseId === c1.id);
+  const recLast = ledger.find((r) => r.courseId === ALL_COURSES[ALL_COURSES.length - 1].id);
+
+  assert.equal(rec0?.statusLabel, 'CERTIFIED');
+  assert.equal(rec0?.percentComplete, 100);
+  assert.equal(rec0?.credentialId, certs[0].credentialId);
+  assert.equal(rec1?.statusLabel, 'IN PROGRESS');
+  assert.ok((rec1?.percentComplete || 0) > 0 && (rec1?.percentComplete || 0) < 100);
+  assert.equal(recLast?.statusLabel, 'NOT STARTED');
+});
+
 

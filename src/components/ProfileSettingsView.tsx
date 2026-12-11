@@ -30,8 +30,10 @@ import {
 import { computeCourseCompletion } from '../utils/courseProgress';
 import {
   EarnedCertificate,
+  buildCourseCompletionLedger,
   buildEarnedCertificates,
   buildEarnedPathDiplomas,
+  exportPortfolioSummaryPdf,
   exportTranscriptToPdf,
 } from '../utils/certificateEngine';
 import { AvatarGlyph } from './CompetitionsView';
@@ -102,6 +104,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [draft, setDraft] = useState<UserProfileData>(profile);
   const [saving, setSaving] = useState(false);
   const [transcriptBusy, setTranscriptBusy] = useState(false);
+  const [summaryPdfBusy, setSummaryPdfBusy] = useState(false);
+  const [summaryScope, setSummaryScope] = useState<'all' | 'active-and-earned' | 'earned-only'>('all');
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'certified' | 'in-progress'>('all');
   const [noteQuery, setNoteQuery] = useState('');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -130,6 +135,21 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       ),
     [paths, courses, progress, draft.certificateName, draft.displayName]
   );
+
+  const courseLedger = useMemo(
+    () => buildCourseCompletionLedger(courses, progress, earnedCertificates),
+    [courses, progress, earnedCertificates]
+  );
+
+  const visibleLedger = useMemo(() => {
+    if (ledgerFilter === 'certified') {
+      return courseLedger.filter((r) => r.statusLabel === 'CERTIFIED');
+    }
+    if (ledgerFilter === 'in-progress') {
+      return courseLedger.filter((r) => r.statusLabel === 'IN PROGRESS');
+    }
+    return courseLedger;
+  }, [courseLedger, ledgerFilter]);
 
   const trackMastery = useMemo(() => {
     return TRACK_NAMES.map((track) => {
@@ -250,20 +270,46 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportSummaryPdf = async (
+    scopeOverride?: 'all' | 'active-and-earned' | 'earned-only'
+  ) => {
+    setSummaryPdfBusy(true);
+    try {
+      await exportPortfolioSummaryPdf({
+        recipientName: draft.certificateName || draft.displayName,
+        handle: draft.handle,
+        email: draft.email,
+        title: draft.title,
+        organization: draft.organization,
+        githubHandle: draft.lmsGoals?.githubHandle,
+        linkedinHandle: draft.lmsGoals?.linkedinHandle,
+        courses,
+        paths,
+        progress,
+        earnedCertificates,
+        earnedDiplomas,
+        scope: scopeOverride || summaryScope,
+      });
+      setSavedBanner('Formatted Certifications & Course Completion Summary PDF downloaded.');
+    } finally {
+      setSummaryPdfBusy(false);
+    }
+  };
+
   return (
-    <div className="py-8 space-y-8">
+    <div className="py-6 sm:py-8 space-y-6 sm:space-y-8">
       {/* Header Banner */}
       <div className="border-b border-zinc-200 pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <AvatarGlyph preset={draft.avatarPreset} className="w-14 h-14 text-base" />
-          <div>
-            <p className="text-xs font-mono font-semibold text-[#DC2626] mb-1">
+        <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
+          <AvatarGlyph preset={draft.avatarPreset} className="w-12 h-12 sm:w-14 sm:h-14 text-base shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-mono font-semibold text-[#DC2626] mb-1 truncate">
               {rankTitle.toUpperCase()} · @{draft.handle || 'operator'}
             </p>
-            <h1 className="font-display text-3xl font-bold text-[#09090B] tracking-tight">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#09090B] tracking-tight truncate">
               {draft.displayName || 'Security Practitioner'}
             </h1>
-            <p className="text-xs text-zinc-600 mt-0.5">
+            <p className="text-xs text-zinc-600 mt-0.5 break-words">
               {draft.title}
               {draft.organization ? ` · ${draft.organization}` : ''} ·{' '}
               {userSignedIn ? `Cloud Verified (${draft.email})` : 'Local Workspace Session'}
@@ -328,7 +374,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
       {savedBanner && (
         <div className="p-3.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs text-emerald-950 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>{savedBanner}</span>
         </div>
       )}
@@ -336,32 +382,32 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       {activeTab === 'overview' && (
         <div className="space-y-8">
           {/* Winning Progress Metrics Strip */}
-          <section className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
-            <div className="bg-white p-5">
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
+            <div className="bg-white p-4 sm:p-5">
               <p className="text-xs text-zinc-500 mb-1">Career XP &amp; Tier</p>
-              <p className="font-display text-xl font-bold text-[#DC2626] tabular-nums">
+              <p className="font-display text-lg sm:text-xl font-bold text-[#DC2626] tabular-nums">
                 {compositeXp.toLocaleString()} XP
               </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">{rankTitle}</p>
             </div>
-            <div className="bg-white p-5">
+            <div className="bg-white p-4 sm:p-5">
               <p className="text-xs text-zinc-500 mb-1">Lessons &amp; Matrix Drills</p>
-              <p className="font-display text-xl font-bold text-[#09090B] tabular-nums">
+              <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums">
                 {progress.completedLessons.length} / {totalLessons}
               </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">{completedMatrixCount} drills logged</p>
             </div>
-            <div className="bg-white p-5">
+            <div className="bg-white p-4 sm:p-5">
               <p className="text-xs text-zinc-500 mb-1">Hands-On Security Labs</p>
-              <p className="font-display text-xl font-bold text-[#09090B] tabular-nums">
+              <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums">
                 {progress.completedLabs.length} / 20
               </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">{flagsCount} / 24 range flags</p>
             </div>
-            <div className="bg-white p-5">
+            <div className="bg-white p-4 sm:p-5">
               <p className="text-xs text-zinc-500 mb-1">Competition Wins &amp; Streak</p>
-              <p className="font-display text-xl font-bold text-[#09090B] tabular-nums flex items-center gap-1.5">
-                <Trophy className="w-4 h-4 text-[#DC2626]" />
+              <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-[#DC2626] shrink-0" />
                 <span>
                   {progress.winsCount || 0} Wins · {progress.streakDays || 1}d
                 </span>
@@ -370,9 +416,9 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 {(progress.solvedChallenges || []).length} CTF challenges solved
               </p>
             </div>
-            <div className="bg-white p-5">
+            <div className="bg-white p-4 sm:p-5 sm:col-span-2 lg:col-span-1">
               <p className="text-xs text-zinc-500 mb-1">Verified Credentials</p>
-              <p className="font-display text-xl font-bold text-emerald-700 tabular-nums">
+              <p className="font-display text-lg sm:text-xl font-bold text-emerald-700 tabular-nums">
                 {earnedCertificates.length} Certs · {earnedDiplomas.length} Diplomas
               </p>
               <p className="text-[11px] text-zinc-500 mt-0.5">Holder: {draft.certificateName}</p>
@@ -391,6 +437,30 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="pdf-summary-scope" className="sr-only">
+                  PDF Export Record Scope
+                </label>
+                <select
+                  id="pdf-summary-scope"
+                  value={summaryScope}
+                  onChange={(e) =>
+                    setSummaryScope(e.target.value as 'all' | 'active-and-earned' | 'earned-only')
+                  }
+                  className="px-2.5 py-2 text-xs font-medium bg-[#FAFAFA] border border-zinc-200 rounded-lg text-[#09090B]"
+                >
+                  <option value="all">All 20 Courses &amp; Certs</option>
+                  <option value="active-and-earned">Completed &amp; Active</option>
+                  <option value="earned-only">Certified Only</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={summaryPdfBusy}
+                  onClick={() => void handleExportSummaryPdf()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{summaryPdfBusy ? 'Exporting PDF...' : 'Export Certs & Course PDF'}</span>
+                </button>
                 <button
                   type="button"
                   disabled={transcriptBusy}
@@ -415,22 +485,15 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       setTranscriptBusy(false);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-zinc-300 hover:border-[#09090B] text-[#09090B] rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-zinc-300 hover:border-[#09090B] text-[#09090B] rounded-lg whitespace-nowrap"
                 >
                   <FileText className="w-3.5 h-3.5 text-[#DC2626]" />
                   <span>{transcriptBusy ? 'Generating...' : 'Transcript PDF'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenCompetitions}
-                  className="px-3.5 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg"
-                >
-                  Competitions
-                </button>
-                <button
-                  type="button"
                   onClick={() => onOpenAssessments()}
-                  className="px-3.5 py-2 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg"
+                  className="px-3.5 py-2 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg whitespace-nowrap"
                 >
                   Credential Studio
                 </button>
@@ -444,7 +507,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   No Verified Course Certificates Issued Yet
                 </p>
                 <p className="text-xs text-zinc-600 max-w-md mx-auto">
-                  Complete all lessons, pass the hands-on lab, and score 80%+ on the course exam to unlock an interactive QR-signed PDF certificate with your marks breakdown.
+                  Complete all lessons, pass the hands-on lab, and score 80%+ on the course exam to unlock an interactive QR-signed PDF certificate with your marks breakdown. You can still export your full course completion summary PDF at any time.
                 </p>
               </div>
             ) : (
@@ -454,16 +517,16 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     key={cert.credentialId}
                     className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex items-start justify-between gap-4"
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <RedlineLogoMark className="w-10 h-10 shrink-0" />
-                      <div className="space-y-1">
-                        <p className="text-xs font-mono font-bold text-[#DC2626]">
-                          {cert.courseCode} · {cert.internationalTier.toUpperCase()} · {cert.compositeMark}% ({cert.gradeBand})
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-xs font-mono font-bold text-[#DC2626] truncate">
+                          {cert.courseCode} · {cert.internationalTier} · {cert.compositeMark}% ({cert.gradeBand})
                         </p>
-                        <p className="font-display text-sm font-bold text-[#09090B]">
+                        <p className="font-display text-sm font-bold text-[#09090B] truncate">
                           {cert.courseTitle}
                         </p>
-                        <p className="text-[11px] font-mono text-zinc-500">
+                        <p className="text-[11px] font-mono text-zinc-500 truncate">
                           {cert.credentialId} · {cert.cpeCredits} CPE · Issued {cert.issuedDate}
                         </p>
                       </div>
@@ -478,6 +541,191 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+
+          {/* Course Completion Records Ledger */}
+          <section className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#09090B]">
+                  Course Completion Records ({courseLedger.length} Courses)
+                </h2>
+                <p className="text-xs text-zinc-600">
+                  Real-time syllabus, lab verification, exam score, and credential ledger included in your PDF export.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 max-w-full">
+                <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+                  {(
+                    [
+                      { id: 'all', label: `All (${courseLedger.length})` },
+                      {
+                        id: 'certified',
+                        label: `Certified (${courseLedger.filter((r) => r.statusLabel === 'CERTIFIED').length})`,
+                      },
+                      {
+                        id: 'in-progress',
+                        label: `In Progress (${courseLedger.filter((r) => r.statusLabel === 'IN PROGRESS').length})`,
+                      },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setLedgerFilter(f.id)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        ledgerFilter === f.id
+                          ? 'bg-[#09090B] text-white'
+                          : 'text-zinc-700 hover:text-[#09090B]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenCompetitions}
+                  className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg whitespace-nowrap"
+                >
+                  Competitions
+                </button>
+              </div>
+            </div>
+
+            {visibleLedger.length === 0 ? (
+              <div className="p-6 text-center text-xs text-zinc-500 bg-[#FAFAFA] rounded-lg border border-zinc-200">
+                No courses match this completion filter yet. Launch any course or lab to log verified records.
+              </div>
+            ) : (
+              <>
+                {/* Desktop & Tablet Responsive Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-zinc-200 text-[11px] font-mono text-zinc-500 uppercase">
+                        <th className="py-2.5 pr-3">Code</th>
+                        <th className="py-2.5 pr-3">Course &amp; Track</th>
+                        <th className="py-2.5 pr-3">Lessons</th>
+                        <th className="py-2.5 pr-3">Lab</th>
+                        <th className="py-2.5 pr-3">Exam</th>
+                        <th className="py-2.5 pr-3">Completion</th>
+                        <th className="py-2.5 pr-3">Status</th>
+                        <th className="py-2.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {visibleLedger.map((rec) => (
+                        <tr key={rec.courseId} className="hover:bg-[#FAFAFA]">
+                          <td className="py-3 pr-3 font-mono font-bold text-[#DC2626] whitespace-nowrap">
+                            {rec.courseCode}
+                          </td>
+                          <td className="py-3 pr-3">
+                            <p className="font-semibold text-[#09090B]">{rec.courseTitle}</p>
+                            <p className="text-[11px] text-zinc-500">
+                              {rec.track} · {rec.durationHours} hrs
+                            </p>
+                          </td>
+                          <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
+                            {rec.completedLessons}/{rec.totalLessons}
+                          </td>
+                          <td className="py-3 pr-3 font-mono whitespace-nowrap">
+                            <span
+                              className={
+                                rec.labCompleted
+                                  ? 'font-semibold text-emerald-700'
+                                  : 'text-zinc-500'
+                              }
+                            >
+                              {rec.labCompleted ? 'PASSED' : 'PENDING'}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-3 font-mono tabular-nums whitespace-nowrap">
+                            {rec.examBestScore !== null ? `${rec.examBestScore}%` : '—'}
+                          </td>
+                          <td className="py-3 pr-3 font-mono font-semibold tabular-nums whitespace-nowrap">
+                            {rec.percentComplete}%
+                          </td>
+                          <td className="py-3 pr-3 font-mono text-[11px] whitespace-nowrap">
+                            <span
+                              className={
+                                rec.statusLabel === 'CERTIFIED'
+                                  ? 'font-bold text-emerald-700'
+                                  : rec.statusLabel === 'IN PROGRESS'
+                                  ? 'font-bold text-amber-700'
+                                  : 'text-zinc-500'
+                              }
+                            >
+                              {rec.statusLabel}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                rec.certificateEarned
+                                  ? onOpenAssessments(rec.courseId)
+                                  : onOpenCourse(rec.courseId)
+                              }
+                              className="px-2.5 py-1 text-[11px] font-semibold text-[#09090B] bg-zinc-100 hover:bg-[#09090B] hover:text-white rounded-md transition-colors"
+                            >
+                              {rec.certificateEarned ? 'View Cert' : 'Open Course'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Compact Cards */}
+                <div className="md:hidden space-y-2.5">
+                  {visibleLedger.map((rec) => (
+                    <div
+                      key={rec.courseId}
+                      className="p-3.5 rounded-lg border border-zinc-200 bg-[#FAFAFA] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="font-bold text-[#DC2626]">{rec.courseCode}</span>
+                        <span
+                          className={
+                            rec.statusLabel === 'CERTIFIED'
+                              ? 'font-bold text-emerald-700'
+                              : rec.statusLabel === 'IN PROGRESS'
+                              ? 'font-bold text-amber-700'
+                              : 'text-zinc-500'
+                          }
+                        >
+                          {rec.statusLabel} · {rec.percentComplete}%
+                        </span>
+                      </div>
+                      <p className="font-display text-sm font-bold text-[#09090B]">
+                        {rec.courseTitle}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-600 pt-1">
+                        <span>
+                          Lessons {rec.completedLessons}/{rec.totalLessons} · Lab{' '}
+                          {rec.labCompleted ? 'PASS' : 'PEND'} · Exam{' '}
+                          {rec.examBestScore !== null ? `${rec.examBestScore}%` : '—'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            rec.certificateEarned
+                              ? onOpenAssessments(rec.courseId)
+                              : onOpenCourse(rec.courseId)
+                          }
+                          className="font-semibold text-[#09090B] underline"
+                        >
+                          {rec.certificateEarned ? 'View Cert' : 'Open'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         </div>
@@ -953,6 +1201,16 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
 
               <button
                 type="button"
+                disabled={summaryPdfBusy}
+                onClick={() => void handleExportSummaryPdf('all')}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors disabled:opacity-50"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{summaryPdfBusy ? 'Generating PDF Summary...' : 'Export Certs & Completions PDF'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleExportJsonBackup}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#09090B] hover:bg-zinc-800 rounded-lg transition-colors"
               >
@@ -1038,7 +1296,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="py-4 flex items-center justify-between gap-4">
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="font-display text-sm font-bold text-[#09090B]">
                   Public Competition Leaderboard Visibility
@@ -1064,7 +1322,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="py-4 flex items-center justify-between gap-4">
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="font-display text-sm font-bold text-[#09090B]">
                   Reduced Motion Mode
@@ -1090,7 +1348,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="py-4 flex items-center justify-between gap-4">
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="font-display text-sm font-bold text-[#09090B]">
                   Compact Density Tables
@@ -1116,7 +1374,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="py-4 flex items-center justify-between gap-4">
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="font-display text-sm font-bold text-[#09090B]">
                   Weekly CVE &amp; Season Digest Opt-In

@@ -148,45 +148,45 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   return (
     <div className="space-y-12">
       {/* Split Hero Section */}
-      <section className="pt-8 lg:pt-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-between bg-white border border-zinc-200 rounded-xl p-8 lg:p-10">
+      <section className="pt-6 sm:pt-8 lg:pt-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-6 flex flex-col justify-between bg-white border border-zinc-200 rounded-xl p-5 sm:p-8 lg:p-10">
             <div>
-              <p className="text-xs font-mono font-semibold text-[#DC2626] tracking-wide mb-4">
+              <p className="text-xs font-mono font-semibold text-[#DC2626] tracking-wide mb-3 sm:mb-4">
                 CYBERSECURITY ENGINEERING &amp; LIVE C++20 RANGE
               </p>
               <h1
-                className="font-display font-bold text-[#09090B] tracking-tight leading-[1.08] mb-5 max-w-xl"
+                className="font-display font-bold text-[#09090B] tracking-tight leading-[1.08] mb-4 sm:mb-5 max-w-xl"
                 style={{
-                  fontSize: 'clamp(2.15rem, 3.6vw, 3.35rem)',
+                  fontSize: 'clamp(1.8rem, 3.6vw, 3.35rem)',
                   textWrap: 'balance',
                 }}
               >
                 Real-World Cybersecurity Engineering, Not Toy Quizzes.
               </h1>
-              <p className="text-base text-zinc-600 leading-relaxed max-w-xl mb-8">
+              <p className="text-sm sm:text-base text-zinc-600 leading-relaxed max-w-xl mb-6 sm:mb-8">
                 Practice across {courses.length} master courses, {totalMatrixCount.toLocaleString()}+ technical drill modules, 8 isolated remote practice computers powered by a compiled C++20 virtual kernel, 20 interactive exploit &amp; defense labs, live global threat telemetry, and QR-signed PDF certificates.
               </p>
             </div>
 
             <div className="space-y-3 pt-2">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onSelectCourse(activeCourse.id)}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#09090B] rounded-lg hover:bg-[#DC2626] transition-colors duration-150 whitespace-nowrap shrink-0"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#09090B] rounded-lg hover:bg-[#DC2626] transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
                   <span>
                     {totalCompletedLessons > 0 ? 'Resume Learning' : 'Start First Course'}
                   </span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenRange(previewHostId, previewCmd)}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
-                  <Terminal className="w-4 h-4" />
+                  <Terminal className="w-4 h-4 shrink-0" />
                   <span>Launch Remote Computer</span>
                 </button>
               </div>
@@ -276,28 +276,28 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
         </div>
 
         {/* Full-Width 4-Column Metrics Strip */}
-        <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="bg-white p-5 sm:p-6">
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 rounded-xl overflow-hidden">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Curriculum Depth</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               {courses.length} Courses · {totalMatrixCount.toLocaleString()} Modules
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">C++20 Remote Range</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               8 Hosts · 24 Flags
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Mastery Progress</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#DC2626] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#DC2626] tabular-nums leading-snug">
               {totalCompletedLessons} / {totalLessons} Lessons · {completedMatrixIds.length} Drills
             </p>
           </div>
-          <div className="bg-white p-5 sm:p-6">
+          <div className="bg-white p-4 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">Labs &amp; Flags Verified</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
+            <p className="font-display text-base sm:text-lg xl:text-xl font-bold text-[#09090B] tabular-nums leading-snug">
               {totalCompletedLabs} / 20 Labs · {remoteFlagsCaptured} Flags
             </p>
           </div>
@@ -314,7 +314,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
 
       {/* Interactive Home Remote Cyber-Range Quick Workbench */}
       <section aria-labelledby="home-range-heading" className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-xs font-mono font-semibold text-[#DC2626]">
               LIVE REMOTE MACHINE CONSOLE
@@ -326,14 +326,14 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
           <button
             type="button"
             onClick={() => onOpenRange(previewHostId, previewCmd)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <Terminal className="w-3.5 h-3.5" />
-            <span>Open Full Remote Terminal &amp; C++/Rust Lab</span>
+            <Terminal className="w-3.5 h-3.5 shrink-0" />
+            <span>Open Remote Terminal &amp; C++/Rust Lab</span>
           </button>
         </div>
 
-        <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-2.5">
             {HOME_QUICK_HOSTS.map((h) => {
               const active = previewHostId === h.id;
@@ -420,7 +420,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
           <div
             role="group"
             aria-label="Filter courses by track"
-            className="flex flex-wrap items-center gap-1.5 p-1 bg-zinc-100 rounded-lg border border-zinc-200"
+            className="flex flex-nowrap sm:flex-wrap max-w-full overflow-x-auto items-center gap-1.5 p-1 bg-zinc-100 rounded-lg border border-zinc-200"
           >
             {TRACK_FILTERS.map((track) => {
               const active = selectedTrack === track;

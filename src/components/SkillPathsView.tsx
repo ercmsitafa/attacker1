@@ -63,7 +63,7 @@ export const SkillPathsView: React.FC<SkillPathsViewProps> = ({
                 </div>
 
                 <div className="shrink-0 flex items-center gap-4">
-                  <div className="text-right">
+                  <div className="text-left lg:text-right">
                     <p className="text-xs text-zinc-500">Path Completion</p>
                     <p className="font-display text-2xl font-bold text-[#09090B] tabular-nums">
                       {pathSummary.averagePercent}%

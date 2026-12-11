@@ -118,7 +118,7 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
             <label htmlFor="matrix-track" className="sr-only">
               Filter modules by track
             </label>
@@ -129,7 +129,7 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
                 setTrack(e.target.value as CourseTrack | 'All');
                 setPage(1);
               }}
-              className="px-3 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+              className="w-full sm:w-auto min-w-0 px-3 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg"
             >
               {MATRIX_TRACKS.map((t) => (
                 <option key={t} value={t}>
@@ -148,7 +148,7 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
                 setDifficulty(e.target.value as CourseDifficulty | 'All');
                 setPage(1);
               }}
-              className="px-3 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg"
+              className="w-full sm:w-auto min-w-0 px-3 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg"
             >
               <option value="All">All Levels</option>
               <option value="Intermediate">Intermediate</option>
@@ -226,11 +226,11 @@ export const ModuleMatrixExplorer: React.FC<ModuleMatrixExplorerProps> = ({
           </div>
 
           <div className="p-4 rounded-lg bg-[#09090B] text-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="font-mono text-xs space-y-1">
+            <div className="font-mono text-xs space-y-1 min-w-0">
               <p className="text-zinc-400">
                 Remote Host Drill ({activeModule.targetHostId})
               </p>
-              <code className="text-emerald-400">{activeModule.commandExample}</code>
+              <code className="text-emerald-400 break-all">{activeModule.commandExample}</code>
             </div>
             <button
               type="button"
