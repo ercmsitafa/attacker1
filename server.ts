@@ -74,19 +74,38 @@ function verifyBridgeToken(session: DeviceBridgeSession, candidate: unknown): bo
 }
 
 function ensureNativeRangeBinary(): void {
+  const binExists = fs.existsSync(NATIVE_BIN_PATH);
+  if (binExists) {
+    try {
+      fs.chmodSync(NATIVE_BIN_PATH, 0o755);
+    } catch {
+      // Ignore chmod error if filesystem is read-only
+    }
+  }
+
   if (!fs.existsSync(NATIVE_CPP_SRC)) {
+    if (binExists) return;
     throw new Error('Missing native/cyber_range.cpp engine source.');
   }
+
   const srcStat = fs.statSync(NATIVE_CPP_SRC);
-  const binExists = fs.existsSync(NATIVE_BIN_PATH);
   const binStat = binExists ? fs.statSync(NATIVE_BIN_PATH) : null;
 
   if (!binStat || binStat.mtimeMs < srcStat.mtimeMs) {
-    execFileSync(
-      'g++',
-      ['-std=c++20', '-O2', '-Wall', '-Wextra', NATIVE_CPP_SRC, '-o', NATIVE_BIN_PATH],
-      { timeout: 15000 }
-    );
+    try {
+      execFileSync(
+        'g++',
+        ['-std=c++20', '-O2', '-Wall', '-Wextra', NATIVE_CPP_SRC, '-o', NATIVE_BIN_PATH],
+        { timeout: 15000 }
+      );
+      fs.chmodSync(NATIVE_BIN_PATH, 0o755);
+    } catch (err) {
+      if (binExists) {
+        console.warn('[AI Studio] g++ unavailable or failed; using existing native/cyber_range binary.');
+        return;
+      }
+      throw err;
+    }
   }
 }
 
@@ -941,7 +960,7 @@ async function startServer() {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

@@ -29,26 +29,57 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidPreferences(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['threatMapSpeed', 'reducedMotion', 'compactTables', 'publicLeaderboard', 'emailDigest'])
+        && prefs.keys().hasOnly(['threatMapSpeed', 'reducedMotion', 'compactTables', 'publicLeaderboard', 'emailDigest'])
+        && prefs.threatMapSpeed in ['1x', '2x']
+        && prefs.reducedMotion is bool
+        && prefs.compactTables is bool
+        && prefs.publicLeaderboard is bool
+        && prefs.emailDigest is bool;
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'handle', 'title', 'organization',
+          'bio', 'certificateName', 'avatarPreset', 'preferences', 'createdAt', 'updatedAt'
+        ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('handle' in data) || (data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40 && data.handle.matches('^[a-zA-Z0-9_.-]+$')))
+        && (!('title' in data) || (data.title is string && data.title.size() <= 80))
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 80))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && (!('certificateName' in data) || (data.certificateName is string && data.certificateName.size() >= 1 && data.certificateName.size() <= 100))
+        && (!('avatarPreset' in data) || (data.avatarPreset in ['crimson-shield', 'obsidian-node', 'cipher-grid', 'kernel-hex']))
+        && (!('preferences' in data) || isValidPreferences(data.preferences))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidLearningProgress(data, userId) {
       return data.keys().hasAll(['ownerId', 'completedLessons', 'completedLabs', 'examScores', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'completedLessons', 'completedLabs', 'examScores', 'activeCourseId', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'completedLessons', 'completedLabs', 'examScores', 'activeCourseId',
+          'capturedFlags', 'solvedChallenges', 'competitionPoints', 'winsCount',
+          'streakDays', 'lastActiveDate', 'updatedAt'
+        ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.completedLessons is list && data.completedLessons.size() <= 200
         && (data.completedLessons.size() == 0 || data.completedLessons[0] is string)
         && data.completedLabs is list && data.completedLabs.size() <= 50
         && (data.completedLabs.size() == 0 || data.completedLabs[0] is string)
-        && data.examScores is map && data.examScores.keys().size() <= 20
+        && data.examScores is map && data.examScores.keys().size() <= 45
         && (!('activeCourseId' in data) || (data.activeCourseId is string && data.activeCourseId.size() <= 80))
+        && (!('capturedFlags' in data) || (data.capturedFlags is list && data.capturedFlags.size() <= 50 && (data.capturedFlags.size() == 0 || data.capturedFlags[0] is string)))
+        && (!('solvedChallenges' in data) || (data.solvedChallenges is list && data.solvedChallenges.size() <= 50 && (data.solvedChallenges.size() == 0 || data.solvedChallenges[0] is string)))
+        && (!('competitionPoints' in data) || (data.competitionPoints is int && data.competitionPoints >= 0 && data.competitionPoints <= 1000000))
+        && (!('winsCount' in data) || (data.winsCount is int && data.winsCount >= 0 && data.winsCount <= 10000))
+        && (!('streakDays' in data) || (data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 5000))
+        && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 32))
         && data.updatedAt is timestamp;
     }
 
@@ -60,6 +91,21 @@ service cloud.firestore {
         && data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 80 && data.lessonId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompetitionEntry(data, entryId) {
+      return data.keys().hasAll(['uid', 'handle', 'title', 'avatarPreset', 'score', 'flagsCaptured', 'challengesSolved', 'certsEarned', 'winsCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'handle', 'title', 'avatarPreset', 'score', 'flagsCaptured', 'challengesSolved', 'certsEarned', 'winsCount', 'updatedAt'])
+        && data.uid is string && data.uid == entryId && isValidId(data.uid)
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40
+        && data.title is string && data.title.size() <= 80
+        && data.avatarPreset in ['crimson-shield', 'obsidian-node', 'cipher-grid', 'kernel-hex']
+        && data.score is int && data.score >= 0 && data.score <= 1000000
+        && data.flagsCaptured is int && data.flagsCaptured >= 0 && data.flagsCaptured <= 500
+        && data.challengesSolved is int && data.challengesSolved >= 0 && data.challengesSolved <= 500
+        && data.certsEarned is int && data.certsEarned >= 0 && data.certsEarned <= 100
+        && data.winsCount is int && data.winsCount >= 0 && data.winsCount <= 10000
         && data.updatedAt is timestamp;
     }
 
@@ -76,7 +122,10 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'handle', 'title', 'organization',
+          'bio', 'certificateName', 'avatarPreset', 'preferences', 'updatedAt'
+        ]);
       allow delete: if false;
 
       match /progress/{progressId} {
@@ -92,7 +141,11 @@ service cloud.firestore {
           && isValidLearningProgress(incoming(), userId)
           && incoming().ownerId == existing().ownerId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['completedLessons', 'completedLabs', 'examScores', 'activeCourseId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedLessons', 'completedLabs', 'examScores', 'activeCourseId',
+            'capturedFlags', 'solvedChallenges', 'competitionPoints', 'winsCount',
+            'streakDays', 'lastActiveDate', 'updatedAt'
+          ]);
         allow delete: if false;
       }
 
@@ -117,6 +170,31 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
       }
+    }
+
+    match /competitions/{seasonId}/entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(seasonId) && isValidId(entryId);
+      allow list: if isSignedIn()
+        && isValidId(seasonId)
+        && resource.data.uid is string
+        && resource.data.score is int
+        && resource.data.score >= 0;
+      allow create: if isValidId(seasonId)
+        && isValidId(entryId)
+        && isOwner(entryId)
+        && isValidCompetitionEntry(incoming(), entryId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(seasonId)
+        && isValidId(entryId)
+        && isOwner(entryId)
+        && isValidCompetitionEntry(incoming(), entryId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'title', 'avatarPreset', 'score', 'flagsCaptured',
+          'challengesSolved', 'certsEarned', 'winsCount', 'updatedAt'
+        ]);
+      allow delete: if isValidId(seasonId) && isValidId(entryId) && isOwner(entryId);
     }
   }
 }

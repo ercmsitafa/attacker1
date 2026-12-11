@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated learner profile",
+      "description": "Authenticated learner profile and workstation preferences",
       "type": "object",
       "properties": {
         "uid": {
@@ -20,6 +20,37 @@
           "format": "email",
           "maxLength": 254
         },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_.-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "organization": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "certificateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "avatarPreset": {
+          "type": "string",
+          "enum": ["crimson-shield", "obsidian-node", "cipher-grid", "kernel-hex"]
+        },
+        "preferences": {
+          "type": "object",
+          "description": "User application settings"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -33,7 +64,7 @@
     },
     "LearningProgress": {
       "title": "LearningProgress",
-      "description": "Learner progress across courses, labs, and assessments",
+      "description": "Learner progress across courses, labs, exams, and competition stats",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -51,11 +82,35 @@
         },
         "examScores": {
           "type": "object",
-          "description": "Best percentage scores keyed by course ID"
+          "description": "Best percentage scores keyed by course ID (max 45)"
         },
         "activeCourseId": {
           "type": "string",
           "maxLength": 80
+        },
+        "capturedFlags": {
+          "type": "array",
+          "description": "List of captured range flags (max 50)"
+        },
+        "solvedChallenges": {
+          "type": "array",
+          "description": "List of solved online competition challenges (max 50)"
+        },
+        "competitionPoints": {
+          "type": "number",
+          "description": "Total earned competition points"
+        },
+        "winsCount": {
+          "type": "number",
+          "description": "Total challenge and blitz victories"
+        },
+        "streakDays": {
+          "type": "number",
+          "description": "Consecutive active learning days"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 32
         },
         "updatedAt": {
           "type": "string",
@@ -101,20 +156,69 @@
         }
       },
       "required": ["ownerId", "courseId", "lessonId", "content", "createdAt", "updatedAt"]
+    },
+    "CompetitionEntry": {
+      "title": "CompetitionEntry",
+      "description": "Public non-PII leaderboard entry for online security competitions",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "avatarPreset": {
+          "type": "string",
+          "enum": ["crimson-shield", "obsidian-node", "cipher-grid", "kernel-hex"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "flagsCaptured": {
+          "type": "number"
+        },
+        "challengesSolved": {
+          "type": "number"
+        },
+        "certsEarned": {
+          "type": "number"
+        },
+        "winsCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "handle", "title", "avatarPreset", "score", "flagsCaptured", "challengesSolved", "certsEarned", "winsCount", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Owner-only user profile document"
+      "description": "Owner-only user profile and settings document"
     },
     "/users/{userId}/progress/{progressId}": {
       "schema": { "$ref": "#/entities/LearningProgress" },
-      "description": "Owner-only course, lab, and exam progress state"
+      "description": "Owner-only course, lab, exam, and competition progress state"
     },
     "/users/{userId}/notes/{noteId}": {
       "schema": { "$ref": "#/entities/StudyNote" },
       "description": "Owner-only lesson study notes"
+    },
+    "/competitions/{seasonId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/CompetitionEntry" },
+      "description": "Non-PII public leaderboard entry owned and written strictly by its authenticated operator"
     }
   }
 }

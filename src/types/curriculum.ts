@@ -30,7 +30,7 @@ export interface Lesson {
   id: string;
   title: string;
   durationMinutes: number;
-  frameworkRef: string; // e.g., "MITRE ATT&CK T1046 · RFC 9293"
+  frameworkRef: string;
   summary: string;
   architectureOverview: string[];
   attackMechanics: {
@@ -129,6 +129,52 @@ export interface LearningProgressState {
   completedLabs: string[];
   examScores: Record<string, number>;
   activeCourseId?: string;
+  capturedFlags?: string[];
+  solvedChallenges?: string[];
+  competitionPoints?: number;
+  winsCount?: number;
+  streakDays?: number;
+  lastActiveDate?: string;
+}
+
+export type AvatarPreset =
+  | 'crimson-shield'
+  | 'obsidian-node'
+  | 'cipher-grid'
+  | 'kernel-hex';
+
+export interface UserPreferences {
+  threatMapSpeed: '1x' | '2x';
+  reducedMotion: boolean;
+  compactTables: boolean;
+  publicLeaderboard: boolean;
+  emailDigest: boolean;
+}
+
+export interface UserProfileData {
+  uid: string;
+  displayName: string;
+  email: string;
+  handle: string;
+  title: string;
+  organization: string;
+  bio: string;
+  certificateName: string;
+  avatarPreset: AvatarPreset;
+  preferences: UserPreferences;
+}
+
+export interface CompetitionEntry {
+  uid: string;
+  handle: string;
+  title: string;
+  avatarPreset: AvatarPreset;
+  score: number;
+  flagsCaptured: number;
+  challengesSolved: number;
+  certsEarned: number;
+  winsCount: number;
+  updatedAt: string;
 }
 
 export interface MatrixModule {
@@ -150,7 +196,9 @@ export interface MatrixModule {
     | 'k8s-worker-03'
     | 'soc-siem-node'
     | 'ad-dc-01'
-    | 'llm-rag-api';
+    | 'llm-rag-api'
+    | 'fin-vault-02'
+    | 'edr-win-07';
   checkQuestion: string;
   checkOptions: [string, string, string, string];
   correctIndex: number;
@@ -165,4 +213,6 @@ export type ActiveView =
   | 'labs'
   | 'paths'
   | 'assessments'
+  | 'competitions'
+  | 'profile'
   | 'pair';
