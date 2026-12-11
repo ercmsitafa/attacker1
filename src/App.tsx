@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ALL_COURSES, SKILL_PATHS, getCourseById } from './data/curriculumIndex';
 import { getAllMatrixModules } from './data/moduleMatrix';
@@ -7,18 +7,24 @@ import {
   LabType,
   LearningProgressState,
   StudyNote,
+  UserProfileData,
 } from './types/curriculum';
 import {
+  DEFAULT_PREFERENCES,
   auth,
   deleteStudyNote,
   loadUserNotes,
   loadUserProgress,
+  removeCompetitionEntry,
   saveStudyNote,
+  saveUserProfile,
   saveUserProgress,
   signInWithGoogle,
   signOutUser,
+  upsertCompetitionEntry,
   upsertUserProfile,
 } from './firebase/client';
+import { buildEarnedCertificates } from './utils/certificateEngine';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { WelcomePage } from './components/WelcomePage';
@@ -29,17 +35,58 @@ import { SkillPathsView } from './components/SkillPathsView';
 import { AssessmentsView } from './components/AssessmentsView';
 import { RemoteTerminalStudio } from './components/RemoteTerminalStudio';
 import { CompanionDeviceMode } from './components/CompanionDeviceMode';
+import { CompetitionsView } from './components/CompetitionsView';
+import { ProfileSettingsView } from './components/ProfileSettingsView';
 
 const STORAGE_PROGRESS_KEY = 'redline_academy_progress_v1';
 const STORAGE_NOTES_KEY = 'redline_academy_notes_v1';
 const STORAGE_MATRIX_KEY = 'redline_academy_matrix_v1';
+const STORAGE_PROFILE_KEY = 'redline_academy_profile_v1';
 
 const DEFAULT_PROGRESS: LearningProgressState = {
   completedLessons: [],
   completedLabs: [],
   examScores: {},
   activeCourseId: ALL_COURSES[0].id,
+  capturedFlags: [],
+  solvedChallenges: [],
+  competitionPoints: 0,
+  winsCount: 0,
+  streakDays: 1,
+  lastActiveDate: new Date().toISOString().slice(0, 10),
 };
+
+const DEFAULT_PROFILE: UserProfileData = {
+  uid: 'local-operator',
+  displayName: 'Security Practitioner',
+  email: '',
+  handle: 'operator',
+  title: 'Security Engineer',
+  organization: 'Independent Lab',
+  bio: '',
+  certificateName: 'Security Practitioner',
+  avatarPreset: 'crimson-shield',
+  preferences: DEFAULT_PREFERENCES,
+};
+
+function touchDailyStreak(prev: LearningProgressState): { streakDays: number; lastActiveDate: string } {
+  const today = new Date().toISOString().slice(0, 10);
+  const last = prev.lastActiveDate || '';
+  const curStreak = prev.streakDays || 1;
+  if (last === today) {
+    return { streakDays: curStreak, lastActiveDate: today };
+  }
+  if (!last) {
+    return { streakDays: 1, lastActiveDate: today };
+  }
+  const diffDays = Math.round(
+    (Date.parse(today) - Date.parse(last)) / (1000 * 60 * 60 * 24)
+  );
+  if (diffDays === 1) {
+    return { streakDays: curStreak + 1, lastActiveDate: today };
+  }
+  return { streakDays: 1, lastActiveDate: today };
+}
 
 function readLocalProgress(): LearningProgressState {
   try {
@@ -47,21 +94,52 @@ function readLocalProgress(): LearningProgressState {
     if (!raw) return DEFAULT_PROGRESS;
     const parsed = JSON.parse(raw);
     return {
-      completedLessons: Array.isArray(parsed.completedLessons)
-        ? parsed.completedLessons
-        : [],
+      completedLessons: Array.isArray(parsed.completedLessons) ? parsed.completedLessons : [],
       completedLabs: Array.isArray(parsed.completedLabs) ? parsed.completedLabs : [],
       examScores:
-        typeof parsed.examScores === 'object' && parsed.examScores
-          ? parsed.examScores
-          : {},
+        typeof parsed.examScores === 'object' && parsed.examScores ? parsed.examScores : {},
       activeCourseId:
-        typeof parsed.activeCourseId === 'string'
-          ? parsed.activeCourseId
-          : ALL_COURSES[0].id,
+        typeof parsed.activeCourseId === 'string' ? parsed.activeCourseId : ALL_COURSES[0].id,
+      capturedFlags: Array.isArray(parsed.capturedFlags) ? parsed.capturedFlags : [],
+      solvedChallenges: Array.isArray(parsed.solvedChallenges) ? parsed.solvedChallenges : [],
+      competitionPoints: typeof parsed.competitionPoints === 'number' ? parsed.competitionPoints : 0,
+      winsCount: typeof parsed.winsCount === 'number' ? parsed.winsCount : 0,
+      streakDays: typeof parsed.streakDays === 'number' ? parsed.streakDays : 1,
+      lastActiveDate:
+        typeof parsed.lastActiveDate === 'string'
+          ? parsed.lastActiveDate
+          : new Date().toISOString().slice(0, 10),
     };
   } catch {
     return DEFAULT_PROGRESS;
+  }
+}
+
+function readLocalProfile(): UserProfileData {
+  try {
+    const raw = localStorage.getItem(STORAGE_PROFILE_KEY);
+    if (!raw) return DEFAULT_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<UserProfileData>;
+    return {
+      uid: typeof parsed.uid === 'string' ? parsed.uid : DEFAULT_PROFILE.uid,
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : DEFAULT_PROFILE.displayName,
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      handle: typeof parsed.handle === 'string' ? parsed.handle : DEFAULT_PROFILE.handle,
+      title: typeof parsed.title === 'string' ? parsed.title : DEFAULT_PROFILE.title,
+      organization: typeof parsed.organization === 'string' ? parsed.organization : DEFAULT_PROFILE.organization,
+      bio: typeof parsed.bio === 'string' ? parsed.bio : '',
+      certificateName:
+        typeof parsed.certificateName === 'string'
+          ? parsed.certificateName
+          : DEFAULT_PROFILE.certificateName,
+      avatarPreset: parsed.avatarPreset || 'crimson-shield',
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        ...(parsed.preferences || {}),
+      },
+    };
+  } catch {
+    return DEFAULT_PROFILE;
   }
 }
 
@@ -134,40 +212,66 @@ export default function App() {
   const totalMatrixCount = getAllMatrixModules().length;
 
   const [progress, setProgress] = useState<LearningProgressState>(readLocalProgress);
+  const [profile, setProfile] = useState<UserProfileData>(readLocalProfile);
   const [notes, setNotes] = useState<StudyNote[]>(readLocalNotes);
   const [completedMatrixIds, setCompletedMatrixIds] = useState<string[]>(readLocalMatrixIds);
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
 
-  // Sync Firebase Auth and load user cloud state when signed in
+  const earnedCertificates = useMemo(
+    () =>
+      buildEarnedCertificates(
+        ALL_COURSES,
+        progress,
+        profile.certificateName || profile.displayName || 'Security Practitioner'
+      ),
+    [progress, profile.certificateName, profile.displayName]
+  );
+
+  // Sync Firebase Auth and load user cloud profile, progress, and notes gracefully
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
         try {
-          await upsertUserProfile(firebaseUser);
+          const syncedProfile = await upsertUserProfile(firebaseUser);
+          setProfile(syncedProfile);
+          localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(syncedProfile));
+          setCloudNotice(null);
+
           const [cloudProgress, cloudNotes] = await Promise.all([
             loadUserProgress(firebaseUser.uid),
             loadUserNotes(firebaseUser.uid),
           ]);
+
           if (cloudProgress) {
             setProgress((prev) => {
               const merged: LearningProgressState = {
                 completedLessons: Array.from(
-                  new Set([
-                    ...prev.completedLessons,
-                    ...cloudProgress.completedLessons,
-                  ])
+                  new Set([...prev.completedLessons, ...cloudProgress.completedLessons])
                 ),
                 completedLabs: Array.from(
                   new Set([...prev.completedLabs, ...cloudProgress.completedLabs])
                 ),
                 examScores: { ...prev.examScores, ...cloudProgress.examScores },
-                activeCourseId:
-                  cloudProgress.activeCourseId || prev.activeCourseId,
+                activeCourseId: cloudProgress.activeCourseId || prev.activeCourseId,
+                capturedFlags: Array.from(
+                  new Set([...(prev.capturedFlags || []), ...(cloudProgress.capturedFlags || [])])
+                ),
+                solvedChallenges: Array.from(
+                  new Set([...(prev.solvedChallenges || []), ...(cloudProgress.solvedChallenges || [])])
+                ),
+                competitionPoints: Math.max(
+                  prev.competitionPoints || 0,
+                  cloudProgress.competitionPoints || 0
+                ),
+                winsCount: Math.max(prev.winsCount || 0, cloudProgress.winsCount || 0),
+                streakDays: Math.max(prev.streakDays || 1, cloudProgress.streakDays || 1),
+                lastActiveDate: cloudProgress.lastActiveDate || prev.lastActiveDate,
               };
               localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(merged));
               return merged;
@@ -179,20 +283,92 @@ export default function App() {
             setNotes(cloudNotes);
             localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(cloudNotes));
           }
-        } catch (err) {
-          console.error('Cloud sync initialization error:', err);
+        } catch {
+          setCloudNotice(
+            'Cloud profile/progress sync hit a Firestore permissions boundary (updated firestore.rules may need deployment by project owner). Changes continue saving locally.'
+          );
         }
       }
     });
     return () => unsubscribe();
   }, []);
 
-  const persistProgress = (next: LearningProgressState) => {
-    setProgress(next);
-    localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(next));
+  const syncLeaderboardScore = useCallback(
+    async (nextProg: LearningProgressState, activeProf: UserProfileData) => {
+      if (!authReady || !user) return;
+      try {
+        if (!activeProf.preferences.publicLeaderboard) {
+          await removeCompetitionEntry(user.uid);
+          return;
+        }
+        const totalFlags = Math.max(remoteFlagsCaptured, (nextProg.capturedFlags || []).length);
+        const certCount = buildEarnedCertificates(
+          ALL_COURSES,
+          nextProg,
+          activeProf.certificateName || activeProf.displayName
+        ).length;
+        const score =
+          (nextProg.competitionPoints || 0) +
+          nextProg.completedLabs.length * 100 +
+          certCount * 150 +
+          totalFlags * 50;
+
+        await upsertCompetitionEntry(user.uid, {
+          handle: activeProf.handle || 'operator',
+          title: activeProf.title || 'Security Engineer',
+          avatarPreset: activeProf.avatarPreset,
+          score,
+          flagsCaptured: totalFlags,
+          challengesSolved: (nextProg.solvedChallenges || []).length,
+          certsEarned: certCount,
+          winsCount: nextProg.winsCount || 0,
+        });
+      } catch {
+        // Non-blocking fallback when Firestore rules haven't been deployed yet
+      }
+    },
+    [authReady, remoteFlagsCaptured, user]
+  );
+
+  const persistProgress = useCallback(
+    (next: LearningProgressState) => {
+      const streak = touchDailyStreak(next);
+      const updated: LearningProgressState = {
+        ...next,
+        streakDays: streak.streakDays,
+        lastActiveDate: streak.lastActiveDate,
+      };
+      setProgress(updated);
+      localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(updated));
+      if (authReady && user) {
+        void saveUserProgress(user.uid, updated).catch(() => {});
+        void syncLeaderboardScore(updated, profile);
+      }
+    },
+    [authReady, profile, syncLeaderboardScore, user]
+  );
+
+  const handleSaveProfile = async (nextProfile: UserProfileData) => {
+    setProfile(nextProfile);
+    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(nextProfile));
     if (authReady && user) {
-      void saveUserProgress(user.uid, next);
+      try {
+        const saved = await saveUserProfile(user.uid, nextProfile);
+        setProfile(saved);
+        localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(saved));
+        setCloudNotice(null);
+        await syncLeaderboardScore(progress, saved);
+      } catch {
+        setCloudNotice(
+          'Profile saved locally. Cloud Firestore write requires updated firestore.rules deployment.'
+        );
+      }
     }
+  };
+
+  const handleSaveCertificateName = (name: string) => {
+    const clean = name.trim() || 'Security Practitioner';
+    void handleSaveProfile({ ...profile, certificateName: clean });
   };
 
   const handleToggleLessonComplete = (lessonId: string) => {
@@ -234,6 +410,54 @@ export default function App() {
     });
   };
 
+  const handleSolveCompetitionChallenge = (
+    challengeId: string,
+    points: number,
+    isWin = false
+  ) => {
+    const existingSolved = progress.solvedChallenges || [];
+    const alreadySolved = existingSolved.includes(challengeId);
+    persistProgress({
+      ...progress,
+      solvedChallenges: alreadySolved ? existingSolved : [...existingSolved, challengeId],
+      competitionPoints: (progress.competitionPoints || 0) + (alreadySolved ? 0 : points),
+      winsCount: (progress.winsCount || 0) + (isWin ? 1 : 0),
+    });
+  };
+
+  const handleFlagsSync = useCallback(
+    (flags: string[], count: number) => {
+      setRemoteFlagsCaptured(count);
+      setProgress((prev) => {
+        const mergedFlags = Array.from(new Set([...(prev.capturedFlags || []), ...flags]));
+        if (mergedFlags.length === (prev.capturedFlags || []).length) {
+          return prev;
+        }
+        const next: LearningProgressState = {
+          ...prev,
+          capturedFlags: mergedFlags,
+        };
+        localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(next));
+        if (authReady && user) {
+          void saveUserProgress(user.uid, next).catch(() => {});
+          void syncLeaderboardScore(next, profile);
+        }
+        return next;
+      });
+    },
+    [authReady, profile, syncLeaderboardScore, user]
+  );
+
+  const handleResetLocalProgress = () => {
+    localStorage.removeItem(STORAGE_PROGRESS_KEY);
+    localStorage.removeItem(STORAGE_NOTES_KEY);
+    localStorage.removeItem(STORAGE_MATRIX_KEY);
+    setProgress(DEFAULT_PROGRESS);
+    setNotes([]);
+    setCompletedMatrixIds([]);
+    setRemoteFlagsCaptured(0);
+  };
+
   const handleSaveNote = (
     courseId: string,
     lessonId: string,
@@ -248,14 +472,11 @@ export default function App() {
       content,
       updatedAt: new Date().toISOString(),
     };
-    const nextNotes = [
-      ...notes.filter((n) => n.id !== noteId),
-      updatedNote,
-    ];
+    const nextNotes = [...notes.filter((n) => n.id !== noteId), updatedNote];
     setNotes(nextNotes);
     localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(nextNotes));
     if (authReady && user) {
-      void saveStudyNote(user.uid, courseId, lessonId, content, noteId);
+      void saveStudyNote(user.uid, courseId, lessonId, content, noteId).catch(() => {});
     }
   };
 
@@ -264,7 +485,7 @@ export default function App() {
     setNotes(nextNotes);
     localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(nextNotes));
     if (authReady && user) {
-      void deleteStudyNote(user.uid, noteId);
+      void deleteStudyNote(user.uid, noteId).catch(() => {});
     }
   };
 
@@ -327,6 +548,7 @@ export default function App() {
   };
 
   const activeCourse = getCourseById(selectedCourseId) || ALL_COURSES[0];
+  const flagsDisplayCount = Math.max(remoteFlagsCaptured, (progress.capturedFlags || []).length);
 
   if (activeView === 'pair' && companionPair) {
     return (
@@ -356,9 +578,8 @@ export default function App() {
             window.scrollTo(0, 0);
           }}
           userEmail={user?.email || null}
-          userName={user?.displayName || null}
-          onSignIn={() => void handleSignIn()}
-          onSignOut={() => void handleSignOut()}
+          userHandle={profile.handle || null}
+          userName={profile.displayName || user?.displayName || null}
           authBusy={authBusy}
         />
 
@@ -368,7 +589,7 @@ export default function App() {
               courses={ALL_COURSES}
               totalMatrixCount={totalMatrixCount}
               progress={progress}
-              remoteFlagsCaptured={remoteFlagsCaptured}
+              remoteFlagsCaptured={flagsDisplayCount}
               onEnterCatalog={() => {
                 setActiveView('catalog');
                 window.scrollTo(0, 0);
@@ -384,6 +605,10 @@ export default function App() {
                 setActiveView('assessments');
                 window.scrollTo(0, 0);
               }}
+              onOpenCompetitions={() => {
+                setActiveView('competitions');
+                window.scrollTo(0, 0);
+              }}
             />
           )}
 
@@ -392,7 +617,8 @@ export default function App() {
               courses={ALL_COURSES}
               progress={progress}
               completedMatrixIds={completedMatrixIds}
-              remoteFlagsCaptured={remoteFlagsCaptured}
+              remoteFlagsCaptured={flagsDisplayCount}
+              userPreferences={profile.preferences}
               onSelectCourse={handleSelectCourse}
               onOpenLabs={() => handleOpenLabsSection('sandboxes')}
               onOpenRange={(hostId, cmd) => handleOpenRange(hostId, cmd, 'remote')}
@@ -402,6 +628,14 @@ export default function App() {
               }}
               onOpenDeviceBridge={() => handleOpenRange(undefined, undefined, 'device-bridge')}
               onOpenThreatIntel={() => handleOpenLabsSection('intel')}
+              onOpenPaths={() => {
+                setActiveView('paths');
+                window.scrollTo(0, 0);
+              }}
+              onOpenCompetitions={() => {
+                setActiveView('competitions');
+                window.scrollTo(0, 0);
+              }}
               onToggleMatrixModule={handleToggleMatrixModule}
             />
           )}
@@ -426,6 +660,7 @@ export default function App() {
               initialCommand={rangeInitialCmd}
               initialMode={rangeInitialMode}
               onFlagCaptured={setRemoteFlagsCaptured}
+              onFlagsSync={handleFlagsSync}
               onLaunchLocalPairView={(pid, tok) => {
                 setCompanionPair({ pairId: pid, token: tok });
                 setActiveView('pair');
@@ -464,10 +699,65 @@ export default function App() {
               initialVerifyQuery={urlBootParams.verify}
               initialVerifySignature={urlBootParams.sig}
               progress={progress}
-              learnerName={user?.displayName || user?.email || null}
+              learnerName={
+                profile.certificateName ||
+                profile.displayName ||
+                user?.displayName ||
+                user?.email ||
+                null
+              }
               onRecordExamScore={handleRecordExamScore}
               onOpenCourse={handleSelectCourse}
               onOpenLab={handleLaunchLab}
+              onSaveRecipientName={handleSaveCertificateName}
+            />
+          )}
+
+          {activeView === 'competitions' && (
+            <CompetitionsView
+              profile={profile}
+              progress={progress}
+              earnedCertsCount={earnedCertificates.length}
+              remoteFlagsCount={flagsDisplayCount}
+              userSignedIn={Boolean(user)}
+              onSolveChallenge={handleSolveCompetitionChallenge}
+              onOpenAssessments={() => {
+                setActiveView('assessments');
+                window.scrollTo(0, 0);
+              }}
+              onOpenRange={() => handleOpenRange(undefined, undefined, 'remote')}
+              onOpenProfile={() => {
+                setActiveView('profile');
+                window.scrollTo(0, 0);
+              }}
+            />
+          )}
+
+          {activeView === 'profile' && (
+            <ProfileSettingsView
+              profile={profile}
+              courses={ALL_COURSES}
+              paths={SKILL_PATHS}
+              progress={progress}
+              notes={notes}
+              completedMatrixCount={completedMatrixIds.length}
+              remoteFlagsCount={flagsDisplayCount}
+              userSignedIn={Boolean(user)}
+              authBusy={authBusy}
+              syncStatusMessage={cloudNotice}
+              onSignIn={() => void handleSignIn()}
+              onSignOut={() => void handleSignOut()}
+              onSaveProfile={handleSaveProfile}
+              onResetLocalProgress={handleResetLocalProgress}
+              onOpenAssessments={(cid) => {
+                if (cid) setAssessmentCourseId(cid);
+                setActiveView('assessments');
+                window.scrollTo(0, 0);
+              }}
+              onOpenCompetitions={() => {
+                setActiveView('competitions');
+                window.scrollTo(0, 0);
+              }}
             />
           )}
         </main>
@@ -477,7 +767,7 @@ export default function App() {
             <p className="font-medium text-zinc-700">
               Redline Academy · Comprehensive Cybersecurity Engineering Curriculum
             </p>
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center gap-5">
               <button
                 type="button"
                 onClick={() => setActiveView('catalog')}
@@ -508,10 +798,24 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveView('competitions')}
+                className="hover:text-[#09090B] transition-colors"
+              >
+                Competitions
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveView('assessments')}
                 className="hover:text-[#09090B] transition-colors"
               >
                 Assessments
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('profile')}
+                className="hover:text-[#09090B] transition-colors"
+              >
+                Profile &amp; Settings
               </button>
             </div>
           </div>

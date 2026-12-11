@@ -20,6 +20,7 @@ import {
 } from '../types/curriculum';
 import { computeCourseCompletion, gradeExam } from '../utils/courseProgress';
 import { getAllMatrixModules } from '../data/moduleMatrix';
+import { RedlineLogoMark } from './RedlineLogoMark';
 import {
   EarnedCertificate,
   buildEarnedCertificates,
@@ -41,6 +42,7 @@ interface AssessmentsViewProps {
   onRecordExamScore: (courseId: string, scorePercent: number) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenLab?: (labId: Course['labId']) => void;
+  onSaveRecipientName?: (name: string) => void;
 }
 
 interface DrillQuestion {
@@ -78,6 +80,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   onRecordExamScore,
   onOpenCourse,
   onOpenLab,
+  onSaveRecipientName,
 }) => {
   const [viewMode, setViewMode] = useState<'exams' | 'quiz-drill'>('exams');
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
@@ -92,12 +95,20 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [customRecipient, setCustomRecipient] = useState<string>(
     learnerName || 'Security Practitioner'
   );
+  const [certTab, setCertTab] = useState<'preview' | 'marks' | 'proof'>('preview');
   const [verifyQuery, setVerifyQuery] = useState(initialVerifyQuery || '');
   const [verifyFeedback, setVerifyFeedback] = useState<ReturnType<
     typeof verifyCredentialId
   > | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
+
+  // Sync recipient name if profile certificateName updates from Account Hub
+  useEffect(() => {
+    if (learnerName && learnerName.trim()) {
+      setCustomRecipient(learnerName.trim());
+    }
+  }, [learnerName]);
 
   // Timed Track Quiz Drill Simulator state
   const [drillTrack, setDrillTrack] = useState<CourseTrack | 'All'>('All');
@@ -339,7 +350,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 10-Question Timed Cybersecurity Practice Drill
               </h2>
               <p className="text-xs text-zinc-600">
-                Drawn dynamically across the 32 course exams and 2,800 module drills for high-intensity scenario rehearsal.
+                Drawn dynamically across all {courses.length} course exams and module drills for high-intensity scenario rehearsal.
               </p>
             </div>
 
@@ -508,15 +519,26 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               <label htmlFor="cert-recipient-name" className="block text-xs font-semibold text-[#09090B]">
                 Certificate Holder Name (Bound Into QR &amp; PDF Signature)
               </label>
-              <input
-                id="cert-recipient-name"
-                type="text"
-                maxLength={80}
-                value={customRecipient}
-                onChange={(e) => setCustomRecipient(e.target.value)}
-                placeholder="Enter full name for certificate..."
-                className="w-full px-3.5 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="cert-recipient-name"
+                  type="text"
+                  maxLength={80}
+                  value={customRecipient}
+                  onChange={(e) => setCustomRecipient(e.target.value)}
+                  placeholder="Enter full name for certificate..."
+                  className="flex-1 px-3.5 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                />
+                {onSaveRecipientName && (
+                  <button
+                    type="button"
+                    onClick={() => onSaveRecipientName(customRecipient)}
+                    className="px-3.5 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg border border-zinc-200 transition-colors whitespace-nowrap"
+                  >
+                    Save to Profile
+                  </button>
+                )}
+              </div>
               <p className="text-xs text-zinc-500">
                 Verification serials and SHA-256 board signatures bind deterministically to holder name, course code, and score.
               </p>
@@ -560,7 +582,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             </div>
           </section>
 
-          {/* Search & Track Filter for All 32 Course Assessments */}
+          {/* Search & Track Filter for All Course Assessments */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search
@@ -575,7 +597,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 type="search"
                 value={courseSearch}
                 onChange={(e) => setCourseSearch(e.target.value)}
-                placeholder="Search SEC-101..SEC-420 or topic..."
+                placeholder="Search SEC-101..SEC-424 or topic..."
                 className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
               />
             </div>
@@ -633,58 +655,256 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             })}
           </div>
 
-          {/* Credential Progress Checklist or Issued QR-Signed Certificate Document */}
+          {/* Earned Certificates Interactive Quick-Switch Gallery */}
+          {earnedCertificates.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold text-[#09090B]">
+                  Your Earned Certificates ({earnedCertificates.length})
+                </h2>
+                <span className="text-xs font-mono text-zinc-500">
+                  Holder: {customRecipient || 'Security Practitioner'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {earnedCertificates.map((cert) => {
+                  const isFocused = cert.courseId === course.id;
+                  return (
+                    <button
+                      key={cert.credentialId}
+                      type="button"
+                      onClick={() => handleSelectCourse(cert.courseId)}
+                      className={`text-left p-4 rounded-xl border transition-colors flex items-start gap-3 ${
+                        isFocused
+                          ? 'bg-[#09090B] border-[#09090B] text-white'
+                          : 'bg-white border-zinc-200 hover:border-zinc-400 text-[#09090B]'
+                      }`}
+                    >
+                      <RedlineLogoMark className="w-9 h-9 shrink-0" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                          <span className="font-bold text-[#DC2626]">{cert.courseCode}</span>
+                          <span className="font-bold text-emerald-500 tabular-nums">
+                            PASSED · {cert.compositeMark}% ({cert.gradeBand})
+                          </span>
+                        </div>
+                        <p className="font-display text-xs font-bold truncate">{cert.courseTitle}</p>
+                        <p className={`text-[11px] font-mono truncate ${isFocused ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          {cert.credentialId}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Credential Progress Checklist or Interactive QR-Signed Certificate Document */}
           {activeCertificate ? (
             <div className="bg-white border-2 border-[#09090B] rounded-xl overflow-hidden">
               <div className="h-2.5 bg-[#DC2626]" />
               <div className="p-6 sm:p-8 space-y-6">
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 border-b border-zinc-200 pb-6">
-                  <div className="space-y-2 flex-1">
-                    <div className="inline-flex items-center gap-2 text-xs font-mono font-bold text-[#DC2626]">
-                      <Award className="w-4 h-4" />
-                      <span>OFFICIAL CRYPTOGRAPHIC CREDENTIAL · {activeCertificate.courseCode}</span>
-                    </div>
-                    <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#09090B]">
-                      {activeCertificate.recipientName}
-                    </h2>
-                    <p className="text-sm text-zinc-600 leading-relaxed">
-                      Has satisfied all technical curriculum modules, practical lab evaluations, and passed the scenario certification exam ({activeCertificate.examScore}%) for{' '}
-                      <span className="font-semibold text-[#09090B]">
-                        {activeCertificate.courseTitle}
-                      </span>
-                      .
-                    </p>
-                    <div className="pt-2 space-y-1 font-mono text-xs">
-                      <p className="text-[#09090B] font-semibold">
-                        VERIFICATION SERIAL: {activeCertificate.credentialId}
+                {/* Interactive Certificate Top Bar with Brand Logo, Pass Stamp & Studio Tabs */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 pb-5">
+                  <div className="flex items-center gap-3.5">
+                    <RedlineLogoMark className="w-12 h-12 shrink-0" />
+                    <div>
+                      <p className="font-display text-lg font-bold text-[#09090B] tracking-tight">
+                        REDLINE ACADEMY
                       </p>
-                      <p className="text-[#DC2626] font-semibold">
-                        DIGITAL SIGNATURE: {activeCertificate.signature}
-                      </p>
-                      <p className="text-zinc-500">
-                        Issued {activeCertificate.issuedDate} · Track: {activeCertificate.track}
+                      <p className="text-xs font-mono font-bold text-[#DC2626]">
+                        OFFICIAL ENGINEERING CREDENTIAL · {activeCertificate.courseCode}
                       </p>
                     </div>
                   </div>
 
-                  {/* Live Embedded Scannable QR Code Card */}
-                  <div className="bg-[#FAFAFA] border-2 border-[#09090B] rounded-xl p-3 flex flex-col items-center justify-center shrink-0 self-start">
-                    {qrDataUrl ? (
-                      <img
-                        src={qrDataUrl}
-                        alt={`QR verification code for ${activeCertificate.credentialId}`}
-                        className="w-28 h-28 bg-white rounded"
-                      />
-                    ) : (
-                      <div className="w-28 h-28 flex items-center justify-center bg-white border border-zinc-200 rounded">
-                        <QrCode className="w-10 h-10 text-zinc-400" />
-                      </div>
-                    )}
-                    <span className="mt-1.5 text-[10px] font-mono font-bold text-[#09090B] tracking-wide">
-                      SCAN QR TO VERIFY
-                    </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="px-3.5 py-2 bg-[#09090B] text-white rounded-lg border-t-4 border-[#DC2626] font-mono text-xs tabular-nums">
+                      <span className="font-bold text-emerald-400">
+                        {activeCertificate.honors ? 'PASSED WITH HONORS' : 'STATUS: PASSED'}
+                      </span>
+                      <span className="text-zinc-300 ml-2">
+                        · {activeCertificate.compositeMark}% ({activeCertificate.gradeBand})
+                      </span>
+                    </div>
+
+                    <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+                      {(
+                        [
+                          { id: 'preview', label: 'Credential' },
+                          { id: 'marks', label: 'Marks Breakdown' },
+                          { id: 'proof', label: 'Crypto Proof' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCertTab(tab.id)}
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                            certTab === tab.id
+                              ? 'bg-[#09090B] text-white'
+                              : 'text-zinc-700 hover:text-[#09090B]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
+
+                {certTab === 'preview' && (
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 border-b border-zinc-200 pb-6">
+                    <div className="space-y-3 flex-1">
+                      <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+                        This Official Credential Certifies That
+                      </p>
+                      <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#09090B] tracking-tight">
+                        {activeCertificate.recipientName}
+                      </h2>
+                      <p className="text-sm text-zinc-600 leading-relaxed max-w-2xl">
+                        Has completed all technical curriculum modules, hands-on exploit &amp; defense lab evaluations, and passed the scenario certification examination for{' '}
+                        <span className="font-semibold text-[#09090B]">
+                          {activeCertificate.courseTitle}
+                        </span>
+                        .
+                      </p>
+
+                      {/* Inline Marks Strip */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                        <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
+                          <p className="text-[11px] font-mono text-zinc-500">EXAM MARK</p>
+                          <p className="font-display text-lg font-bold text-[#09090B] tabular-nums">
+                            {activeCertificate.examScore}% · PASS
+                          </p>
+                        </div>
+                        <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
+                          <p className="text-[11px] font-mono text-zinc-500">PRACTICAL LAB</p>
+                          <p className="font-display text-lg font-bold text-emerald-700 tabular-nums">
+                            {activeCertificate.labPassed ? '100% · PASS' : 'PENDING'}
+                          </p>
+                        </div>
+                        <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
+                          <p className="text-[11px] font-mono text-zinc-500">LESSONS</p>
+                          <p className="font-display text-lg font-bold text-[#09090B] tabular-nums">
+                            {activeCertificate.lessonsCompletedCount}/{activeCertificate.lessonsTotalCount}
+                          </p>
+                        </div>
+                        <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
+                          <p className="text-[11px] font-mono text-zinc-500">COMPOSITE GRADE</p>
+                          <p className="font-display text-lg font-bold text-[#DC2626] tabular-nums">
+                            {activeCertificate.compositeMark}% ({activeCertificate.gradeBand})
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="pt-1 space-y-1 font-mono text-xs">
+                        <p className="text-[#09090B] font-semibold">
+                          VERIFICATION SERIAL: {activeCertificate.credentialId}
+                        </p>
+                        <p className="text-[#DC2626] font-semibold">
+                          DIGITAL SIGNATURE: {activeCertificate.signature}
+                        </p>
+                        <p className="text-zinc-500">
+                          Issued {activeCertificate.issuedDate} · Track: {activeCertificate.track} · {activeCertificate.durationHours} Credit Hours
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Live Embedded Scannable QR Code Card */}
+                    <div className="bg-[#FAFAFA] border-2 border-[#09090B] rounded-xl p-3.5 flex flex-col items-center justify-center shrink-0 self-start">
+                      {qrDataUrl ? (
+                        <img
+                          src={qrDataUrl}
+                          alt={`QR verification code for ${activeCertificate.credentialId}`}
+                          className="w-32 h-32 bg-white rounded"
+                        />
+                      ) : (
+                        <div className="w-32 h-32 flex items-center justify-center bg-white border border-zinc-200 rounded">
+                          <QrCode className="w-10 h-10 text-zinc-400" />
+                        </div>
+                      )}
+                      <span className="mt-2 text-[10px] font-mono font-bold text-[#09090B] tracking-wide">
+                        SCAN QR TO VERIFY
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {certTab === 'marks' && (
+                  <div className="space-y-4 border-b border-zinc-200 pb-6">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-2">
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span className="text-zinc-500">SCENARIO EXAM (70%)</span>
+                          <span className="font-bold text-emerald-700">PASSED</span>
+                        </div>
+                        <p className="font-display text-2xl font-bold text-[#09090B] tabular-nums">
+                          {activeCertificate.examScore} / 100
+                        </p>
+                        <div className="h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+                          <div className="h-full bg-[#09090B]" style={{ width: `${activeCertificate.examScore}%` }} />
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-2">
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span className="text-zinc-500">INTERACTIVE LAB (15%)</span>
+                          <span className="font-bold text-emerald-700">VERIFIED</span>
+                        </div>
+                        <p className="font-display text-2xl font-bold text-[#09090B] tabular-nums">
+                          {activeCertificate.labPassed ? '100 / 100' : '0 / 100'}
+                        </p>
+                        <p className="text-xs text-zinc-600">Lab Engine: {course.labTitle}</p>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-2">
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span className="text-zinc-500">CURRICULUM MODULES (15%)</span>
+                          <span className="font-bold text-emerald-700">COMPLETE</span>
+                        </div>
+                        <p className="font-display text-2xl font-bold text-[#09090B] tabular-nums">
+                          {activeCertificate.lessonsCompletedCount} / {activeCertificate.lessonsTotalCount}
+                        </p>
+                        <p className="text-xs text-zinc-600">
+                          Composite Score: {activeCertificate.compositeMark}% · Grade {activeCertificate.gradeBand}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-zinc-600">
+                      Tools &amp; Technical Standards Assessed: {activeCertificate.skills.join(' · ')}
+                    </p>
+                  </div>
+                )}
+
+                {certTab === 'proof' && (
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 border-b border-zinc-200 pb-6 items-center">
+                    <div className="md:col-span-8 space-y-2 font-mono text-xs">
+                      <p className="font-bold text-[#09090B]">CRYPTOGRAPHIC BOARD ATTESTATION</p>
+                      <div className="p-4 bg-[#09090B] text-zinc-100 rounded-lg space-y-1.5 overflow-x-auto">
+                        <p>HOLDER       : {activeCertificate.recipientName}</p>
+                        <p>CREDENTIAL   : {activeCertificate.credentialId}</p>
+                        <p>COURSE       : {activeCertificate.courseCode} — {activeCertificate.courseTitle}</p>
+                        <p>MARKS        : EXAM {activeCertificate.examScore}% | COMPOSITE {activeCertificate.compositeMark}% ({activeCertificate.gradeBand}) | PASSED</p>
+                        <p className="text-red-400">SIGNATURE    : {activeCertificate.signature}</p>
+                        <p className="text-zinc-400">ISSUED DATE  : {activeCertificate.issuedDate}</p>
+                      </div>
+                    </div>
+                    <div className="md:col-span-4 flex flex-col items-center justify-center p-4 bg-[#FAFAFA] border border-zinc-200 rounded-xl">
+                      {qrDataUrl && (
+                        <img
+                          src={qrDataUrl}
+                          alt={`QR verification code for ${activeCertificate.credentialId}`}
+                          className="w-32 h-32 bg-white rounded"
+                        />
+                      )}
+                      <span className="mt-2 text-[11px] font-mono text-zinc-600">
+                        Offline &amp; QR Verification Ready
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Dual Digital Board Signatures Strip */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-b border-zinc-200 pb-6">

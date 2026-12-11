@@ -12,6 +12,12 @@ export interface EarnedCertificate {
   track: CourseTrack;
   recipientName: string;
   examScore: number;
+  lessonsCompletedCount: number;
+  lessonsTotalCount: number;
+  labPassed: boolean;
+  compositeMark: number;
+  gradeBand: 'A+' | 'A' | 'B+';
+  honors: boolean;
   durationHours: number;
   skills: string[];
   issuedDate: string;
@@ -91,6 +97,14 @@ export function buildEarnedCertificates(
         sum.examBestScore,
         issuedDate
       );
+      const lessonRatio =
+        sum.totalLessonsCount > 0 ? sum.completedLessonsCount / sum.totalLessonsCount : 1;
+      const compositeMark = Math.round(
+        sum.examBestScore * 0.7 + (sum.labCompleted ? 15 : 0) + lessonRatio * 15
+      );
+      const gradeBand: 'A+' | 'A' | 'B+' =
+        compositeMark >= 95 ? 'A+' : compositeMark >= 90 ? 'A' : 'B+';
+
       return {
         credentialId,
         signature,
@@ -100,6 +114,12 @@ export function buildEarnedCertificates(
         track: course.track,
         recipientName: cleanName,
         examScore: sum.examBestScore,
+        lessonsCompletedCount: sum.completedLessonsCount,
+        lessonsTotalCount: sum.totalLessonsCount,
+        labPassed: sum.labCompleted,
+        compositeMark,
+        gradeBand,
+        honors: sum.examBestScore >= 90,
         durationHours: course.durationHours,
         skills: course.tools,
         issuedDate,
@@ -248,29 +268,39 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setFillColor(220, 38, 38);
   doc.rect(36, 36, w - 72, 10, 'F');
 
+  // Vector Shield Emblem on Top Left
+  doc.setFillColor(9, 9, 11);
+  doc.roundedRect(64, 62, 46, 52, 6, 6, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(72, 102, 30, 5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
+  doc.text('R', 80, 92);
+
   // Top Header Branding
   doc.setTextColor(9, 9, 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text('REDLINE ACADEMY', 64, 88);
+  doc.text('REDLINE ACADEMY', 124, 84);
 
   doc.setTextColor(220, 38, 38);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(11);
-  doc.text(`OFFICIAL CYBERSECURITY ENGINEERING CREDENTIAL · ${cert.courseCode}`, 64, 108);
+  doc.setFontSize(10.5);
+  doc.text(`OFFICIAL CYBERSECURITY ENGINEERING CREDENTIAL · ${cert.courseCode}`, 124, 104);
 
-  // Top-right Issued Badge
+  // Top-right Issued + PASSED Badge
   doc.setFillColor(9, 9, 11);
-  doc.rect(w - 220, 68, 156, 44, 'F');
-  doc.setFillColor(220, 38, 38);
-  doc.rect(w - 220, 68, 156, 5, 'F');
+  doc.rect(w - 252, 64, 188, 50, 'F');
+  doc.setFillColor(cert.honors ? 220 : 16, cert.honors ? 38 : 185, cert.honors ? 38 : 129);
+  doc.rect(w - 252, 64, 188, 6, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('courier', 'bold');
   doc.setFontSize(9.5);
-  doc.text('VERIFIED PASS', w - 208, 88);
+  doc.text(cert.honors ? 'PASSED WITH HONORS' : 'STATUS: PASSED', w - 240, 86);
   doc.setTextColor(212, 212, 216);
   doc.setFontSize(8.5);
-  doc.text(`EXAM: ${cert.examScore}% · ${cert.issuedDate}`, w - 208, 102);
+  doc.text(`MARK: ${cert.compositeMark}% (${cert.gradeBand}) · ${cert.issuedDate}`, w - 240, 102);
 
   // Divider
   doc.setDrawColor(228, 228, 231);
@@ -281,22 +311,22 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setTextColor(82, 82, 91);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('THIS CREDENTIAL CERTIFIES THAT', 64, 168);
+  doc.text('THIS CREDENTIAL CERTIFIES THAT', 64, 162);
 
   // Recipient Name
   doc.setTextColor(9, 9, 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(34);
-  doc.text(cert.recipientName, 64, 212, { maxWidth: w - 128 });
+  doc.text(cert.recipientName, 64, 204, { maxWidth: w - 128 });
 
   // Description
   doc.setTextColor(82, 82, 91);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(11.5);
+  doc.setFontSize(11);
   doc.text(
     'HAS COMPLETED ALL TECHNICAL CURRICULUM MODULES, HANDS-ON EXPLOIT & DEFENSE LABS, AND PASSED THE SCENARIO CERTIFICATION EXAMINATION FOR',
     64,
-    248,
+    236,
     { maxWidth: w - 140 }
   );
 
@@ -304,38 +334,42 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setTextColor(9, 9, 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
-  doc.text(cert.courseTitle, 64, 302, { maxWidth: w - 140 });
+  doc.text(cert.courseTitle, 64, 286, { maxWidth: w - 140 });
 
-  // Spec Strip
+  // Marks & Spec Strip
   doc.setTextColor(82, 82, 91);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.text(
-    `TRACK: ${cert.track.toUpperCase()}  ·  HOURS: ${cert.durationHours} HRS  ·  SCORE: ${cert.examScore}%`,
+    `EXAM: ${cert.examScore}% PASS  ·  LAB: ${cert.labPassed ? '100% PASS' : 'PENDING'}  ·  LESSONS: ${cert.lessonsCompletedCount}/${cert.lessonsTotalCount}  ·  COMPOSITE: ${cert.compositeMark}% (${cert.gradeBand})`,
     64,
-    342
+    324
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.text(`VERIFIED COMPETENCIES: ${cert.skills.slice(0, 6).join(' · ')}`, 64, 362, {
-    maxWidth: w - 250,
-  });
+  doc.setFontSize(9.5);
+  doc.text(
+    `TRACK: ${cert.track.toUpperCase()} · ${cert.durationHours} HRS · TOOLS: ${cert.skills.slice(0, 5).join(' · ')}`,
+    64,
+    346,
+    { maxWidth: w - 250 }
+  );
 
   // Cryptographic Signature & Verification Metadata Box
   doc.setFillColor(250, 250, 250);
   doc.setDrawColor(228, 228, 231);
-  doc.rect(64, 386, w - 280, 56, 'FD');
+  doc.rect(64, 376, w - 280, 62, 'FD');
   doc.setTextColor(9, 9, 11);
   doc.setFont('courier', 'bold');
   doc.setFontSize(9.5);
-  doc.text(`CREDENTIAL SERIAL : ${cert.credentialId}`, 78, 408);
+  doc.text(`CREDENTIAL SERIAL : ${cert.credentialId}`, 78, 398);
   doc.setTextColor(220, 38, 38);
-  doc.text(`DIGITAL SIGNATURE : ${cert.signature}`, 78, 426);
+  doc.text(`DIGITAL SIGNATURE : ${cert.signature}`, 78, 416);
+  doc.setTextColor(22, 101, 52);
+  doc.text(`FINAL VERDICT     : PASSED (${cert.compositeMark}% · GRADE ${cert.gradeBand})`, 78, 431);
 
   // Dual Cursive Vector Ink Signatures on Bottom Left & Center
   doc.setDrawColor(9, 9, 11);
   doc.setLineWidth(1.5);
-  // Director Signature Ink Stroke
   doc.lines(
     [
       [18, -12],
@@ -359,7 +393,6 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setFontSize(8.5);
   doc.text('Director of Offensive Research', 64, 540);
 
-  // Chief Systems Architect Signature Ink Stroke
   doc.setDrawColor(9, 9, 11);
   doc.setLineWidth(1.5);
   doc.lines(
@@ -390,12 +423,12 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
     const qrDataUrl = await generateQrDataUrl(cert);
     doc.setDrawColor(9, 9, 11);
     doc.setLineWidth(1.2);
-    doc.rect(w - 196, 386, 132, 152);
-    doc.addImage(qrDataUrl, 'PNG', w - 186, 394, 112, 112);
+    doc.rect(w - 196, 376, 132, 162);
+    doc.addImage(qrDataUrl, 'PNG', w - 186, 386, 112, 112);
     doc.setTextColor(9, 9, 11);
     doc.setFont('courier', 'bold');
     doc.setFontSize(7.5);
-    doc.text('SCAN QR TO VERIFY', w - 178, 522);
+    doc.text('SCAN QR TO VERIFY', w - 178, 518);
   } catch {
     // Continue safely if QR embedding fails in headless context
   }
@@ -429,14 +462,35 @@ export function renderCertificateToPngDataUrl(
   ctx.fillStyle = '#DC2626';
   ctx.fillRect(56, 56, canvas.width - 112, 16);
 
+  // Redline Academy Shield Emblem on Top Left
+  ctx.fillStyle = '#09090B';
+  ctx.fillRect(100, 100, 74, 82);
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(112, 164, 50, 8);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 42px sans-serif';
+  ctx.fillText('R', 122, 152);
+
   // Header branding
   ctx.fillStyle = '#09090B';
-  ctx.font = 'bold 28px sans-serif';
-  ctx.fillText('REDLINE ACADEMY', 100, 140);
+  ctx.font = 'bold 30px sans-serif';
+  ctx.fillText('REDLINE ACADEMY', 194, 134);
 
   ctx.fillStyle = '#DC2626';
   ctx.font = 'bold 18px monospace';
-  ctx.fillText(`TECHNICAL CREDENTIAL · ${cert.courseCode}`, 100, 178);
+  ctx.fillText(`TECHNICAL CREDENTIAL · ${cert.courseCode}`, 194, 170);
+
+  // Top-right PASSED Stamp Box
+  ctx.fillStyle = '#09090B';
+  ctx.fillRect(960, 100, 340, 82);
+  ctx.fillStyle = cert.honors ? '#DC2626' : '#10B981';
+  ctx.fillRect(960, 100, 340, 9);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText(cert.honors ? 'PASSED WITH HONORS' : 'STATUS: PASSED', 984, 140);
+  ctx.fillStyle = '#D4D4D8';
+  ctx.font = '16px monospace';
+  ctx.fillText(`FINAL MARK: ${cert.compositeMark}% (${cert.gradeBand})`, 984, 168);
 
   // Divider
   ctx.strokeStyle = '#E4E4E7';
@@ -448,41 +502,44 @@ export function renderCertificateToPngDataUrl(
   // Body
   ctx.fillStyle = '#52525B';
   ctx.font = '22px sans-serif';
-  ctx.fillText('THIS CERTIFIES THAT', 100, 280);
+  ctx.fillText('THIS CERTIFIES THAT', 100, 274);
 
   ctx.fillStyle = '#09090B';
   ctx.font = 'bold 56px sans-serif';
-  ctx.fillText(cert.recipientName, 100, 355);
+  ctx.fillText(cert.recipientName, 100, 346);
 
   ctx.fillStyle = '#52525B';
-  ctx.font = '22px sans-serif';
-  ctx.fillText('HAS SUCCESSFULLY COMPLETED ALL TECHNICAL MODULES, HANDS-ON LABS,', 100, 425);
-  ctx.fillText('AND SCENARIO-BASED CERTIFICATION EXAMINATIONS FOR', 100, 458);
+  ctx.font = '21px sans-serif';
+  ctx.fillText('HAS SUCCESSFULLY COMPLETED ALL TECHNICAL MODULES, HANDS-ON LABS,', 100, 412);
+  ctx.fillText('AND SCENARIO-BASED CERTIFICATION EXAMINATIONS FOR', 100, 444);
 
   ctx.fillStyle = '#09090B';
   ctx.font = 'bold 34px sans-serif';
-  ctx.fillText(cert.courseTitle, 100, 528);
+  ctx.fillText(cert.courseTitle, 100, 512);
 
   ctx.fillStyle = '#52525B';
-  ctx.font = '19px monospace';
+  ctx.font = 'bold 18px monospace';
   ctx.fillText(
-    `Track: ${cert.track}  ·  Lab Hours: ${cert.durationHours} hrs  ·  Exam Score: ${cert.examScore}%`,
+    `EXAM: ${cert.examScore}%  ·  LAB: ${cert.labPassed ? '100% PASS' : 'PENDING'}  ·  LESSONS: ${cert.lessonsCompletedCount}/${cert.lessonsTotalCount}  ·  COMPOSITE: ${cert.compositeMark}% (${cert.gradeBand})`,
     100,
-    580
+    566
   );
-  ctx.fillText(`Verified Tools: ${cert.skills.slice(0, 5).join(' · ')}`, 100, 616);
+  ctx.font = '18px monospace';
+  ctx.fillText(`Track: ${cert.track}  ·  ${cert.durationHours} hrs  ·  Tools: ${cert.skills.slice(0, 4).join(' · ')}`, 100, 602);
 
   // Verification Metadata Box
   ctx.fillStyle = '#FAFAFA';
-  ctx.fillRect(100, 650, 900, 90);
+  ctx.fillRect(100, 636, 930, 104);
   ctx.strokeStyle = '#E4E4E7';
-  ctx.strokeRect(100, 650, 900, 90);
+  ctx.strokeRect(100, 636, 930, 104);
   ctx.fillStyle = '#09090B';
   ctx.font = 'bold 18px monospace';
-  ctx.fillText(`VERIFICATION ID: ${cert.credentialId}`, 124, 688);
+  ctx.fillText(`VERIFICATION ID   : ${cert.credentialId}`, 124, 674);
   ctx.fillStyle = '#DC2626';
   ctx.font = 'bold 16px monospace';
-  ctx.fillText(`DIGITAL SIGNATURE: ${cert.signature}`, 124, 720);
+  ctx.fillText(`DIGITAL SIGNATURE : ${cert.signature}`, 124, 704);
+  ctx.fillStyle = '#166534';
+  ctx.fillText(`ASSESSMENT VERDICT: PASSED (${cert.compositeMark}% · GRADE ${cert.gradeBand})`, 124, 728);
 
   // Dual Cursive Board Signature Lines
   ctx.strokeStyle = '#09090B';
@@ -515,23 +572,23 @@ export function renderCertificateToPngDataUrl(
   if (qrImage) {
     ctx.strokeStyle = '#09090B';
     ctx.lineWidth = 3;
-    ctx.strokeRect(1080, 646, 220, 250);
-    ctx.drawImage(qrImage, 1095, 660, 190, 190);
+    ctx.strokeRect(1080, 636, 220, 260);
+    ctx.drawImage(qrImage, 1095, 650, 190, 190);
     ctx.fillStyle = '#09090B';
     ctx.font = 'bold 14px monospace';
     ctx.fillText('SCAN QR TO VERIFY', 1110, 878);
   } else {
     ctx.fillStyle = '#09090B';
-    ctx.fillRect(1020, 720, 270, 150);
+    ctx.fillRect(1050, 690, 250, 180);
     ctx.fillStyle = '#DC2626';
-    ctx.fillRect(1020, 720, 270, 8);
+    ctx.fillRect(1050, 690, 250, 8);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 18px monospace';
-    ctx.fillText('VERIFIED CREDENTIAL', 1046, 770);
+    ctx.fillText('PASSED CREDENTIAL', 1072, 742);
     ctx.fillStyle = '#A1A1AA';
     ctx.font = '15px monospace';
-    ctx.fillText(`Score: ${cert.examScore}% (PASS)`, 1046, 804);
-    ctx.fillText(`Issued: ${cert.issuedDate}`, 1046, 834);
+    ctx.fillText(`Composite: ${cert.compositeMark}% (${cert.gradeBand})`, 1072, 778);
+    ctx.fillText(`Issued: ${cert.issuedDate}`, 1072, 810);
   }
 
   return canvas.toDataURL('image/png');

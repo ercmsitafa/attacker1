@@ -787,6 +787,177 @@ static std::vector<HostSpec> buildHosts() {
     hosts.push_back(h);
   }
 
+  // HOST 7: fin-vault-02 (Web Defacement, HTTP/2 Desync & RASP Defense Lab)
+  {
+    HostSpec h;
+    h.id = "fin-vault-02";
+    h.hostname = "fin-vault-02.edge.redline.local";
+    h.ip = "10.10.64.22";
+    h.osBanner = "Alpine Linux 3.20 · Envoy + Node.js Payment Portal";
+    h.kernel = "Linux fin-vault-02 6.6.32-lts #1 SMP x86_64 GNU/Linux";
+    h.role = "Edge WAF, Web Defacement Integrity & HTTP/2 Smuggling Target";
+    h.user = "appsec";
+    h.defaultCwd = "/home/appsec";
+    h.flags = {
+        "RLA{h2_crlf_desync_cache_poison_found}",
+        "RLA{web_root_sha256_defacement_detected}",
+        "RLA{rasp_strict_csp_sri_enforced}",
+    };
+
+    auto addDir = [&](const std::string& p) {
+      h.fs[p] = {"drwxr-xr-x", "root", "root", 4096, "", true, false};
+    };
+    auto addFile = [&](const std::string& p, const std::string& perms,
+                       const std::string& content) {
+      h.fs[p] = {perms, "root", "root", content.size(), content, false, false};
+    };
+
+    addDir("/");
+    addDir("/home");
+    addDir("/home/appsec");
+    addDir("/etc");
+    addDir("/etc/envoy");
+    addDir("/var");
+    addDir("/var/www");
+    addDir("/var/www/portal");
+    addDir("/var/log");
+
+    addFile("/home/appsec/README.txt", "-rw-r--r--",
+            "Redline Range Target: fin-vault-02 (10.10.64.22)\n"
+            "Mission Objectives (3 Flags):\n"
+            "  1. Audit /etc/envoy/envoy.yaml for HTTP/2-to-HTTP/1.1 downgrade smuggling.\n"
+            "  2. Run 'defacement-audit' or check /var/www/portal/integrity.manifest for tampered assets.\n"
+            "  3. Inspect /var/log/waf-rasp.log for strict CSP + Subresource Integrity containment.\n");
+
+    addFile("/etc/envoy/envoy.yaml", "-rw-r--r--",
+            "http_protocol_options:\n"
+            "  allow_chunked_length: true\n"
+            "  # VULN: H2->H1.1 header normalization allows CRLF header smuggling into cache\n"
+            "  # Flag: RLA{h2_crlf_desync_cache_poison_found}\n");
+
+    addFile("/var/www/portal/integrity.manifest", "-rw-r--r--",
+            "index.html expected=9f86d081884c observed=7b19e210ff3a STATUS=MODIFIED_DEFACEMENT\n"
+            "banner.js  expected=4b227777d4dd observed=4b227777d4dd STATUS=OK\n"
+            "# Incident Flag: RLA{web_root_sha256_defacement_detected}\n");
+
+    addFile("/var/log/waf-rasp.log", "-rw-r--r--",
+            "[RASP] Blocked inline <script> injection via CSP script-src 'self' 'nonce-8f2a'\n"
+            "[SRI]  Verified sha384 asset integrity on /static/app.js -> RLA{rasp_strict_csp_sri_enforced}\n");
+
+    h.nmapOutput =
+        "Starting Nmap 7.94SVN on 10.10.64.0/24\n"
+        "Nmap scan report for fin-vault-02.edge.redline.local (10.10.64.22)\n"
+        "PORT     STATE SERVICE\n"
+        "443/tcp  open  https   Envoy Proxy 1.30 (ALPN h2, http/1.1)\n"
+        "8443/tcp open  https   Internal RASP Telemetry Console\n";
+
+    h.ssOutput =
+        "Netid State  Local Address:Port Peer Address:Port Process\n"
+        "tcp   LISTEN 0.0.0.0:443        0.0.0.0:*         envoy\n"
+        "tcp   LISTEN 127.0.0.1:3001     0.0.0.0:*         node\n";
+
+    h.psOutput =
+        "PID USER  COMMAND\n"
+        "101 envoy /usr/bin/envoy -c /etc/envoy/envoy.yaml\n"
+        "204 node  node /var/www/portal/server.js --rasp-strict\n";
+
+    h.firewallOutput =
+        "Chain INPUT (policy DROP)\n"
+        "ACCEPT tcp -- anywhere anywhere tcp dpt:443\n";
+
+    h.tcpdumpOutput =
+        "10:04:12.088 IP 198.51.100.77.54112 > 10.10.64.22.443: HTTP/2 HEADERS :path=/static/..%0d%0aX-Inject:1\n";
+
+    h.sudoOutput = "AppSec Read-Only Auditor (Try: defacement-audit, cat /etc/envoy/envoy.yaml).\n";
+    h.hints = {
+        "Inspect /etc/envoy/envoy.yaml for HTTP/2-to-1.1 desync configuration.",
+        "Run 'defacement-audit' or inspect /var/www/portal/integrity.manifest.",
+        "Read /var/log/waf-rasp.log to verify RASP & SRI enforcement.",
+    };
+    hosts.push_back(h);
+  }
+
+  // HOST 8: edr-win-07 (Simulated Windows Endpoint & Purple-Team Telemetry Range)
+  {
+    HostSpec h;
+    h.id = "edr-win-07";
+    h.hostname = "ws-exec-07.corp.redline.local";
+    h.ip = "10.10.72.7";
+    h.osBanner = "Redline Windows 11 Enterprise Endpoint Simulator (Sysmon 15 + ETW-Ti)";
+    h.kernel = "NT Kernel 10.0.22631 (HVCI + Credential Guard Simulated)";
+    h.role = "Purple-Team Adversary Emulation, EDR Telemetry & Containment Target";
+    h.user = "purple_ops";
+    h.defaultCwd = "/home/purple_ops";
+    h.flags = {
+        "RLA{edr_etwti_apc_injection_blocked}",
+        "RLA{byovd_vulnerable_driver_hvci_denied}",
+        "RLA{purple_soar_host_isolated_verified}",
+    };
+
+    auto addDir = [&](const std::string& p) {
+      h.fs[p] = {"drwxr-xr-x", "root", "root", 4096, "", true, false};
+    };
+    auto addFile = [&](const std::string& p, const std::string& perms,
+                       const std::string& content) {
+      h.fs[p] = {perms, "root", "root", content.size(), content, false, false};
+    };
+
+    addDir("/");
+    addDir("/home");
+    addDir("/home/purple_ops");
+    addDir("/var");
+    addDir("/var/log");
+    addDir("/opt");
+    addDir("/opt/soar");
+
+    addFile("/home/purple_ops/README.txt", "-rw-r--r--",
+            "Redline Range Target: edr-win-07 (10.10.72.7)\n"
+            "Mission Objectives (3 Flags):\n"
+            "  1. Run 'edr-telemetry' or inspect /var/log/etw-ti.jsonl for APC injection detection.\n"
+            "  2. Run 'redteam-chain' to trace simulated BYOVD driver blocking under HVCI.\n"
+            "  3. Check /opt/soar/containment-playbook.yaml for automated SOAR isolation.\n");
+
+    addFile("/var/log/etw-ti.jsonl", "-rw-r--r--",
+            "{\"provider\":\"Microsoft-Windows-Threat-Intelligence\",\"event\":\"KERNEL_QUEUE_USER_APC\",\"target\":\"explorer.exe\",\"verdict\":\"TERMINATED\",\"flag\":\"RLA{edr_etwti_apc_injection_blocked}\"}\n");
+
+    addFile("/opt/soar/containment-playbook.yaml", "-rw-r--r--",
+            "playbook: Isolate-Endpoint-On-High-Confidence-ETW\n"
+            "hvci_driver_blocklist: enabled\n"
+            "driver_blocked: RTCore64.sys (SHA256 mismatch) -> RLA{byovd_vulnerable_driver_hvci_denied}\n"
+            "soar_action: network_quarantine_vlan_99 -> RLA{purple_soar_host_isolated_verified}\n");
+
+    h.nmapOutput =
+        "Starting Nmap 7.94SVN on 10.10.72.0/24\n"
+        "Nmap scan report for ws-exec-07.corp.redline.local (10.10.72.7)\n"
+        "PORT     STATE    SERVICE\n"
+        "445/tcp  filtered microsoft-ds (SOAR quarantine VLAN active)\n"
+        "5985/tcp filtered wsman        (WinRM restricted to Tier-0 jumpbox)\n";
+
+    h.ssOutput =
+        "Netid State  Local Address:Port Peer Address:Port Process\n"
+        "tcp   LISTEN 127.0.0.1:65001    0.0.0.0:*         edr-sensor-svc\n";
+
+    h.psOutput =
+        "PID USER       COMMAND\n"
+        "4   SYSTEM     ntoskrnl.exe (HVCI VBS Enabled)\n"
+        "890 SYSTEM     MsMpEng.exe (ETW-Ti Sensor Active)\n"
+        "2144 purple_ops sysmon64.exe -c sysmon-modular.xml\n";
+
+    h.firewallOutput =
+        "Windows Defender Firewall Profile: DOMAIN (Inbound BlockAll, Outbound SOAR Quarantine)\n";
+
+    h.tcpdumpOutput =
+        "10:12:04.221 IP 10.10.72.7.50812 > 10.10.12.5.9200: TLSv1.3 EDR Telemetry Alert (ETW-Ti APC Blocked)\n";
+
+    h.sudoOutput = "Purple Team Operator (Try: edr-telemetry, redteam-chain, cat /opt/soar/containment-playbook.yaml).\n";
+    h.hints = {
+        "Run 'edr-telemetry' or inspect /var/log/etw-ti.jsonl.",
+        "Run 'redteam-chain' to examine simulated BYOVD HVCI mitigation.",
+        "Read /opt/soar/containment-playbook.yaml for the SOAR isolation flag.",
+    };
+    hosts.push_back(h);
+  }
+
   return hosts;
 }
 
@@ -875,7 +1046,7 @@ static ExecResult executeCommand(const HostSpec& host,
         "  Filesystem : pwd, ls [-la], cd <dir>, cat <file>, grep <pat> <file>, find <path> [-perm -4000], strings <file>\n"
         "  Host Audit : whoami, id, env, uname -a, hostname, ps [aux], sudo -l\n"
         "  Network/RF : ss [-tulpn], nmap <target>, tcpdump [-i eth0], iptables -L, curl <url>, openssl s_client <host>, pqc-check\n"
-        "  Red/AI/AD  : kerberoast, bloodhound, audit-mcp, objdump -d <file>, checksec <file>\n"
+        "  Red/Blue   : kerberoast, bloodhound, audit-mcp, defacement-audit, edr-telemetry, redteam-chain, objdump -d <file>, checksec <file>\n"
         "  Mission    : submit <RLA{...}>, hint\n";
     return res;
   }
@@ -1140,6 +1311,48 @@ static ExecResult executeCommand(const HostSpec& host,
           "  Flag: RLA{mcp_tool_docstring_rug_pull_ssh_leak}\n";
     } else {
       res.stdoutText = "No MCP agent gateway running on " + host.id + " (Switch to llm-rag-api).\n";
+    }
+    return res;
+  }
+
+  if (cmd == "defacement-audit") {
+    if (host.id == "fin-vault-02") {
+      res.stdoutText =
+          "[Web Root Integrity & Defacement Verifier]\n"
+          "  HASH MISMATCH on /var/www/portal/index.html!\n"
+          "  Expected SHA-256 prefix: 9f86d081884c\n"
+          "  Observed SHA-256 prefix: 7b19e210ff3a (Unauthorized banner injection)\n"
+          "  Flag: RLA{web_root_sha256_defacement_detected}\n";
+    } else {
+      res.stdoutText = "No web integrity manifest configured on " + host.id + " (Switch to fin-vault-02).\n";
+    }
+    return res;
+  }
+
+  if (cmd == "edr-telemetry") {
+    if (host.id == "edr-win-07") {
+      res.stdoutText =
+          "[Microsoft-Windows-Threat-Intelligence ETW-Ti Stream]\n"
+          "  ALERT: Unbacked Cross-Process QueueUserAPC targeting explorer.exe\n"
+          "  Action: EDR Kernel Callback TERMINATED thread safely\n"
+          "  Flag: RLA{edr_etwti_apc_injection_blocked}\n";
+    } else {
+      res.stdoutText = "ETW-Ti sensor simulator runs on edr-win-07 (Switch to edr-win-07).\n";
+    }
+    return res;
+  }
+
+  if (cmd == "redteam-chain") {
+    if (host.id == "edr-win-07") {
+      res.stdoutText =
+          "[Purple Team Atomic Adversary Emulation Report]\n"
+          "  Step 1: Simulated BYOVD Load (RTCore64.sys) -> BLOCKED by HVCI Driver Blocklist\n"
+          "  Step 2: Simulated SOAR Isolation -> Quarantined to VLAN 99\n"
+          "  Flags: RLA{byovd_vulnerable_driver_hvci_denied} | RLA{purple_soar_host_isolated_verified}\n";
+    } else {
+      res.stdoutText =
+          "[Simulated Kill-Chain Mapping on " + host.id + "]\n"
+          "  Use 'cat README.txt' and 'nmap' to trace host-specific attack paths and remediation controls.\n";
     }
     return res;
   }

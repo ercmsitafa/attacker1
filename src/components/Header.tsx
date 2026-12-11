@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { ActiveView } from '../types/curriculum';
+import { RedlineLogoMark } from './RedlineLogoMark';
 
 interface HeaderProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
   userEmail: string | null;
+  userHandle: string | null;
   userName: string | null;
-  onSignIn: () => void;
-  onSignOut: () => void;
   authBusy: boolean;
 }
 
@@ -16,7 +16,7 @@ const NAV_ITEMS: { id: ActiveView; label: string }[] = [
   { id: 'catalog', label: 'Catalog' },
   { id: 'range', label: 'Remote Range' },
   { id: 'labs', label: 'Interactive Labs' },
-  { id: 'paths', label: 'Skill Paths' },
+  { id: 'competitions', label: 'Competitions' },
   { id: 'assessments', label: 'Assessments' },
 ];
 
@@ -24,20 +24,26 @@ export const Header: React.FC<HeaderProps> = ({
   activeView,
   onNavigate,
   userEmail,
+  userHandle,
   userName,
-  onSignIn,
-  onSignOut,
   authBusy,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isCatalogOrCourse =
     activeView === 'catalog' || activeView === 'course';
+  const isProfileActive = activeView === 'profile';
+
+  const accountLabel = userEmail
+    ? `@${userHandle || userName?.split(' ')[0] || 'profile'}`
+    : authBusy
+    ? 'Signing In...'
+    : 'Account · Profile';
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-zinc-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: Brand Crest + Wordmark */}
         <a
           href="#welcome"
           onClick={(e) => {
@@ -45,9 +51,10 @@ export const Header: React.FC<HeaderProps> = ({
             onNavigate('welcome');
             setMobileMenuOpen(false);
           }}
-          className="font-display text-lg font-bold tracking-tight text-[#09090B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#DC2626]"
+          className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[#09090B] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#DC2626]"
         >
-          Redline Academy
+          <RedlineLogoMark className="w-7 h-7 shrink-0" />
+          <span>Redline Academy</span>
         </a>
 
         {/* Zone 2: 5 clean single-line navigation links */}
@@ -78,28 +85,24 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
+        {/* Zone 3: 1 primary action opening Account, Profile, Winning Progress & Settings */}
         <div className="flex items-center gap-3 shrink-0">
-          {userEmail ? (
-            <button
-              type="button"
-              onClick={onSignOut}
-              disabled={authBusy}
-              title={`Signed in as ${userEmail}. Click to sign out.`}
-              className="hidden sm:inline-flex items-center px-4 py-2 text-xs font-semibold text-[#09090B] bg-zinc-100 border border-zinc-200 rounded-lg hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
-            >
-              {userName ? `${userName.split(' ')[0]} · Sign Out` : 'Sign Out'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onSignIn}
-              disabled={authBusy}
-              className="hidden sm:inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-[#09090B] rounded-lg hover:bg-[#DC2626] transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              {authBusy ? 'Signing In...' : 'Sign In'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('profile');
+              setMobileMenuOpen(false);
+            }}
+            className={`hidden sm:inline-flex items-center px-4 py-2 text-xs font-semibold rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 ${
+              isProfileActive
+                ? 'bg-[#DC2626] text-white'
+                : userEmail
+                ? 'text-[#09090B] bg-zinc-100 border border-zinc-200 hover:border-[#09090B]'
+                : 'text-white bg-[#09090B] hover:bg-[#DC2626]'
+            }`}
+          >
+            {accountLabel}
+          </button>
 
           <button
             type="button"
@@ -137,30 +140,31 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('paths');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+              activeView === 'paths'
+                ? 'bg-zinc-950 text-white'
+                : 'text-zinc-700 hover:bg-zinc-100'
+            }`}
+          >
+            Skill Paths
+          </button>
           <div className="pt-2 border-t border-zinc-100">
-            {userEmail ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onSignOut();
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full px-3 py-2.5 rounded-lg text-sm font-medium text-zinc-900 bg-zinc-100 hover:bg-zinc-200 text-left"
-              >
-                Sign Out ({userName || userEmail})
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onSignIn();
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C]"
-              >
-                Sign In to Sync Progress
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('profile');
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C]"
+            >
+              {accountLabel} · Winning Progress &amp; Settings
+            </button>
           </div>
         </div>
       )}

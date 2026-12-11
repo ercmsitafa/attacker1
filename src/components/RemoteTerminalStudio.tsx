@@ -37,6 +37,7 @@ interface RemoteTerminalStudioProps {
   initialCommand?: string;
   initialMode?: 'remote' | 'compiler' | 'device-bridge';
   onFlagCaptured?: (totalCaptured: number) => void;
+  onFlagsSync?: (flags: string[], totalCaptured: number) => void;
   onLaunchLocalPairView?: (pairId: string, token: string) => void;
 }
 
@@ -164,6 +165,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   initialCommand,
   initialMode,
   onFlagCaptured,
+  onFlagsSync,
   onLaunchLocalPairView,
 }) => {
   const [studioMode, setStudioMode] = useState<'remote' | 'compiler' | 'device-bridge'>(
@@ -408,17 +410,19 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
     }
   };
 
-  const totalFlagsCaptured = hosts.reduce((acc, h) => acc + h.capturedFlags.length, 0);
+  const allCapturedFlags = hosts.flatMap((h) => h.capturedFlags);
+  const totalFlagsCaptured = allCapturedFlags.length;
   const totalFlagsAvailable = hosts.reduce((acc, h) => acc + h.totalFlags, 0);
   const lastReportedFlagsRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!onFlagCaptured || hosts.length === 0) return;
+    if (hosts.length === 0) return;
     if (lastReportedFlagsRef.current !== totalFlagsCaptured) {
       lastReportedFlagsRef.current = totalFlagsCaptured;
-      onFlagCaptured(totalFlagsCaptured);
+      if (onFlagCaptured) onFlagCaptured(totalFlagsCaptured);
+      if (onFlagsSync) onFlagsSync(allCapturedFlags, totalFlagsCaptured);
     }
-  }, [hosts.length, totalFlagsCaptured, onFlagCaptured]);
+  }, [hosts.length, totalFlagsCaptured, onFlagCaptured, onFlagsSync]);
 
   return (
     <div className="py-8 space-y-6">
@@ -447,7 +451,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
             }`}
           >
             <Terminal className="w-3.5 h-3.5" />
-            <span>Remote Computers ({hosts.length || 6})</span>
+            <span>Remote Computers ({hosts.length || 8})</span>
           </button>
           <button
             type="button"
@@ -481,7 +485,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
       ) : studioMode === 'remote' ? (
         <div className="space-y-6">
           {/* Host Selector Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {loadingHosts && hosts.length === 0 ? (
               <div className="col-span-full p-6 bg-white border border-zinc-200 rounded-xl text-sm text-zinc-500">
                 Connecting to native C++20 cyber-range targets...
@@ -556,7 +560,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 </p>
                 <p className="text-[11px] font-mono text-zinc-400">
                   CWD: {activeHost?.cwd || '/'} · Range Progress: {totalFlagsCaptured} /{' '}
-                  {totalFlagsAvailable || 18} Flags Captured
+                  {totalFlagsAvailable || 24} Flags Captured
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -585,6 +589,9 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 'cat README.txt',
                 'ls -la',
                 'nmap 10.10.24.0/24',
+                'defacement-audit',
+                'edr-telemetry',
+                'redteam-chain',
                 'kerberoast',
                 'bloodhound',
                 'audit-mcp',

@@ -5,23 +5,28 @@ import {
   CourseDifficulty,
   CourseTrack,
   LearningProgressState,
+  UserPreferences,
 } from '../types/curriculum';
 import { computeCourseCompletion, filterCourses } from '../utils/courseProgress';
 import { getAllMatrixModules } from '../data/moduleMatrix';
 import { CourseDiagram } from './CourseDiagram';
 import { ModuleMatrixExplorer } from './ModuleMatrixExplorer';
+import { GlobalThreatMap } from './GlobalThreatMap';
 
 interface CourseCatalogProps {
   courses: Course[];
   progress: LearningProgressState;
   completedMatrixIds: string[];
   remoteFlagsCaptured: number;
+  userPreferences?: UserPreferences;
   onSelectCourse: (courseId: string) => void;
   onOpenLabs: () => void;
   onOpenRange: (hostId?: string, initialCommand?: string) => void;
   onOpenWelcome: () => void;
   onOpenDeviceBridge: () => void;
   onOpenThreatIntel: () => void;
+  onOpenPaths?: () => void;
+  onOpenCompetitions?: () => void;
   onToggleMatrixModule: (moduleId: string) => void;
 }
 
@@ -40,7 +45,15 @@ const TRACK_FILTERS: (CourseTrack | 'All')[] = [
 ];
 
 const HOME_QUICK_HOSTS: {
-  id: 'corp-web-01' | 'edge-iot-gw' | 'k8s-worker-03' | 'soc-siem-node' | 'ad-dc-01' | 'llm-rag-api';
+  id:
+    | 'corp-web-01'
+    | 'edge-iot-gw'
+    | 'k8s-worker-03'
+    | 'soc-siem-node'
+    | 'ad-dc-01'
+    | 'llm-rag-api'
+    | 'fin-vault-02'
+    | 'edr-win-07';
   label: string;
   ip: string;
   sampleCmd: string;
@@ -51,6 +64,8 @@ const HOME_QUICK_HOSTS: {
   { id: 'soc-siem-node', label: 'DFIR & SIEM Workstation', ip: '10.10.12.5', sampleCmd: 'objdump -d /opt/malware/beacon.bin' },
   { id: 'ad-dc-01', label: 'Active Directory & PQC KDC', ip: '10.10.55.2', sampleCmd: 'kerberoast' },
   { id: 'llm-rag-api', label: 'MCP AI Gateway & Guardrail', ip: '10.10.90.14', sampleCmd: 'audit-mcp' },
+  { id: 'fin-vault-02', label: 'WAF & Defacement Forensics', ip: '10.10.64.22', sampleCmd: 'defacement-audit' },
+  { id: 'edr-win-07', label: 'Purple-Team EDR & SOAR Host', ip: '10.10.72.7', sampleCmd: 'redteam-chain' },
 ];
 
 export const CourseCatalog: React.FC<CourseCatalogProps> = ({
@@ -58,12 +73,15 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   progress,
   completedMatrixIds,
   remoteFlagsCaptured,
+  userPreferences,
   onSelectCourse,
   onOpenLabs,
   onOpenRange,
   onOpenWelcome,
   onOpenDeviceBridge,
   onOpenThreatIntel,
+  onOpenPaths,
+  onOpenCompetitions,
   onToggleMatrixModule,
 }) => {
   const [selectedTrack, setSelectedTrack] = useState<CourseTrack | 'All'>('All');
@@ -147,7 +165,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                 Real-World Cybersecurity Engineering, Not Toy Quizzes.
               </h1>
               <p className="text-base text-zinc-600 leading-relaxed max-w-xl mb-8">
-                Practice across {courses.length} master courses, {totalMatrixCount.toLocaleString()}+ technical drill modules, 6 isolated remote practice computers powered by a compiled C++20 virtual kernel, 20 interactive exploit &amp; defense labs, and QR-signed PDF certificates.
+                Practice across {courses.length} master courses, {totalMatrixCount.toLocaleString()}+ technical drill modules, 8 isolated remote practice computers powered by a compiled C++20 virtual kernel, 20 interactive exploit &amp; defense labs, live global threat telemetry, and QR-signed PDF certificates.
               </p>
             </div>
 
@@ -196,6 +214,30 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                 >
                   <span>Global CVE &amp; Rule Engine</span>
                 </button>
+                {onOpenPaths && (
+                  <>
+                    <span className="text-zinc-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenPaths}
+                      className="inline-flex items-center gap-1 text-zinc-700 hover:text-[#DC2626] transition-colors"
+                    >
+                      <span>11 Career Skill Paths</span>
+                    </button>
+                  </>
+                )}
+                {onOpenCompetitions && (
+                  <>
+                    <span className="text-zinc-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenCompetitions}
+                      className="inline-flex items-center gap-1 text-zinc-700 hover:text-[#DC2626] transition-colors"
+                    >
+                      <span>Online Competitions</span>
+                    </button>
+                  </>
+                )}
                 <span className="text-zinc-300" aria-hidden="true">·</span>
                 <button
                   type="button"
@@ -244,7 +286,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
           <div className="bg-white p-5 sm:p-6">
             <p className="text-xs text-zinc-500 mb-1">C++20 Remote Range</p>
             <p className="font-display text-lg sm:text-xl font-bold text-[#09090B] tabular-nums whitespace-nowrap">
-              6 Hosts · 18 Flags
+              8 Hosts · 24 Flags
             </p>
           </div>
           <div className="bg-white p-5 sm:p-6">
@@ -261,6 +303,14 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
           </div>
         </div>
       </section>
+
+      {/* D3.js Real-Time Simulated Global Threat & Defacement Map */}
+      <GlobalThreatMap
+        defaultSpeed={userPreferences?.threatMapSpeed || '1x'}
+        reducedMotion={Boolean(userPreferences?.reducedMotion)}
+        onPracticeInRange={(hostId, cmd) => onOpenRange(hostId, cmd)}
+        onSelectCourse={onSelectCourse}
+      />
 
       {/* Interactive Home Remote Cyber-Range Quick Workbench */}
       <section aria-labelledby="home-range-heading" className="bg-white border border-zinc-200 rounded-xl overflow-hidden">

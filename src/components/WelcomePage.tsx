@@ -22,6 +22,7 @@ interface WelcomePageProps {
   onOpenLabs: (initialSection?: 'sandboxes' | 'intel') => void;
   onOpenPaths: () => void;
   onOpenAssessments: () => void;
+  onOpenCompetitions?: () => void;
 }
 
 const FRONTIER_ROLE_TRACKS: {
@@ -72,6 +73,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   onOpenLabs,
   onOpenPaths,
   onOpenAssessments,
+  onOpenCompetitions,
 }) => {
   const [heroImgError, setHeroImgError] = useState(false);
   const [hwImgError, setHwImgError] = useState(false);
@@ -151,6 +153,16 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 <Award className="w-3.5 h-3.5 text-[#DC2626]" />
                 <span>QR-Signed PDF Certificates</span>
               </button>
+              {onOpenCompetitions && (
+                <button
+                  type="button"
+                  onClick={onOpenCompetitions}
+                  className="inline-flex items-center gap-1.5 hover:text-[#DC2626] transition-colors whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#DC2626]" />
+                  <span>Online CTF Competitions</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -177,7 +189,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 PRACTICE · TELEMETRY · CREDENTIAL VERIFICATION
               </p>
               <p className="text-sm font-medium text-white max-w-lg">
-                Continue in {activeCourse.code}: {activeCourse.title} or launch any of the 20 isolated labs and 6 live C++20 targets.
+                Continue in {activeCourse.code}: {activeCourse.title} or launch any of the 20 isolated labs and 8 live C++20 targets.
               </p>
             </div>
           </div>
@@ -233,7 +245,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
             onClick={onOpenPaths}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] hover:text-[#DC2626] transition-colors shrink-0"
           >
-            <span>View All 10 Career Skill Paths</span>
+            <span>View All 11 Career Skill Paths</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
