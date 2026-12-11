@@ -364,11 +364,11 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex flex-wrap p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0">
+        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0">
           <button
             type="button"
             onClick={() => setBridgeTab('qr-bridge')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               bridgeTab === 'qr-bridge'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -380,7 +380,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
           <button
             type="button"
             onClick={() => setBridgeTab('hardware-bus')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               bridgeTab === 'hardware-bus'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -392,7 +392,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
           <button
             type="button"
             onClick={() => setBridgeTab('host-audit')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               bridgeTab === 'host-audit'
                 ? 'bg-[#DC2626] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'

@@ -106,11 +106,11 @@ export const ThreatIntelWorkbench: React.FC = () => {
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start">
+        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start">
           <button
             type="button"
             onClick={() => setTab('osv-cve')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               tab === 'osv-cve'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -122,7 +122,7 @@ export const ThreatIntelWorkbench: React.FC = () => {
           <button
             type="button"
             onClick={() => setTab('static-scanner')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               tab === 'static-scanner'
                 ? 'bg-[#DC2626] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'

@@ -151,6 +151,13 @@ export interface UserPreferences {
   emailDigest: boolean;
 }
 
+export interface LearnerGoals {
+  weeklyGoalHours: number;
+  targetTrack: CourseTrack | 'All';
+  linkedinHandle?: string;
+  githubHandle?: string;
+}
+
 export interface UserProfileData {
   uid: string;
   displayName: string;
@@ -162,6 +169,7 @@ export interface UserProfileData {
   certificateName: string;
   avatarPreset: AvatarPreset;
   preferences: UserPreferences;
+  lmsGoals?: LearnerGoals;
 }
 
 export interface CompetitionEntry {

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <iostream>
 #include <map>
 #include <set>
@@ -1003,17 +1004,33 @@ static std::vector<std::string> extractJsonStringArray(const std::string& json,
   size_t pos = json.find(needle);
   if (pos == std::string::npos) return res;
   size_t lb = json.find('[', pos);
-  size_t rb = json.find(']', lb);
-  if (lb == std::string::npos || rb == std::string::npos) return res;
-  std::string inner = json.substr(lb + 1, rb - lb - 1);
-  size_t idx = 0;
-  while (idx < inner.size()) {
-    size_t q1 = inner.find('"', idx);
-    if (q1 == std::string::npos) break;
-    size_t q2 = inner.find('"', q1 + 1);
-    if (q2 == std::string::npos) break;
-    res.push_back(inner.substr(q1 + 1, q2 - q1 - 1));
-    idx = q2 + 1;
+  if (lb == std::string::npos) return res;
+
+  bool inString = false;
+  std::string current;
+  for (size_t i = lb + 1; i < json.size(); ++i) {
+    char c = json[i];
+    if (!inString) {
+      if (c == ']') break;
+      if (c == '"') {
+        inString = true;
+        current.clear();
+      }
+    } else {
+      if (c == '\\' && i + 1 < json.size()) {
+        char next = json[i + 1];
+        if (next == 'n') current += '\n';
+        else if (next == 't') current += '\t';
+        else if (next == 'r') current += '\r';
+        else current += next;
+        ++i;
+      } else if (c == '"') {
+        inString = false;
+        res.push_back(current);
+      } else {
+        current += c;
+      }
+    }
   }
   return res;
 }
@@ -1047,6 +1064,7 @@ static ExecResult executeCommand(const HostSpec& host,
         "  Host Audit : whoami, id, env, uname -a, hostname, ps [aux], sudo -l\n"
         "  Network/RF : ss [-tulpn], nmap <target>, tcpdump [-i eth0], iptables -L, curl <url>, openssl s_client <host>, pqc-check\n"
         "  Red/Blue   : kerberoast, bloodhound, audit-mcp, defacement-audit, edr-telemetry, redteam-chain, objdump -d <file>, checksec <file>\n"
+        "  Hardening  : patch [all|<control>], verify-defense, defend-check\n"
         "  Mission    : submit <RLA{...}>, hint\n";
     return res;
   }
@@ -1402,50 +1420,91 @@ static ExecResult executeCommand(const HostSpec& host,
     return res;
   }
 
+  if (cmd == "patch") {
+    std::string targetCtl = tokens.size() > 1 ? toLower(tokens[1]) : "all";
+    std::ostringstream out;
+    out << "[Blue-Team Remediation Playbook Applied on " << host.hostname << " (" << targetCtl << ")]\n";
+    if (host.id == "corp-web-01") {
+      out << "  [+] JWT Verifier: Pinned algorithms=['RS256','EdDSA']; alg=none rejected.\n"
+          << "  [+] PrivEsc Fix : chmod u-s /usr/local/bin/tar_backup (SUID bit stripped).\n"
+          << "  [+] Secrets Fix : Revoked static DB snapshot and moved DSN into Vault short-lived leases.\n";
+    } else if (host.id == "edge-iot-gw") {
+      out << "  [+] MQTT Broker : Enforced mutual TLS 1.3 client certificates + ACL topic isolation.\n"
+          << "  [+] Firmware    : Disabled unauthenticated UART JTAG shell; enforced Ed25519 OTA signing.\n"
+          << "  [+] Egress FW   : Blocked unauthorized external C2 telemetry endpoints.\n";
+    } else if (host.id == "k8s-worker-03") {
+      out << "  [+] Cloud IMDS  : Enforced IMDSv2 HopLimit=1 + HttpTokens=required (AWS SSRF mitigated).\n"
+          << "  [+] K8s PSS     : Applied Restricted Pod Security Standard (hostPath & CAP_SYS_ADMIN dropped).\n"
+          << "  [+] Secrets     : Migrated mounted ServiceAccount tokens to short-lived OIDC projection.\n";
+    } else if (host.id == "soc-siem-node") {
+      out << "  [+] DNS Egress  : Sinkholed *.c2-dropper.invalid; enabled RPZ threat feed.\n"
+          << "  [+] SSH Hardening: Enabled FIDO2 hardware MFA + strict fail2ban nftables jail.\n"
+          << "  [+] Malware Def : Quarantined XOR beacon & deployed Sigma YARA telemetry rule.\n";
+    } else if (host.id == "ad-dc-01") {
+      out << "  [+] Kerberos    : Disabled RC4_HMAC (0x17); enforced AES256_CTS + gMSA 24-char rotation.\n"
+          << "  [+] AD ACLs     : Pruned HelpDesk_Tier2 WriteDacl on OU=Domain Controllers.\n"
+          << "  [+] Tier-0 Lock : Added privileged accounts to Protected Users security group.\n";
+    } else if (host.id == "llm-rag-api") {
+      out << "  [+] MCP Pinning : Enforced SHA-256 manifest pinning for 'weather_lookup' tool schema.\n"
+          << "  [+] SSRF Guard  : Restricted URL fetcher to verified RFC1918-deny allowlist.\n"
+          << "  [+] RAG Tenant  : Enabled row-level embedding tenant namespace verification.\n";
+    } else if (host.id == "fin-vault-02") {
+      out << "  [+] Integrity   : Restored clean /var/www/portal/index.html SHA-256 + Subresource Integrity.\n"
+          << "  [+] Crypto PQC  : Upgraded vault TLS profile to X25519MLKEM768 hybrid key encapsulation.\n"
+          << "  [+] KMS Policy  : Enabled dual-control quorum approval for vault unseal keys.\n";
+    } else {
+      out << "  [+] Kernel Def  : Verified HVCI + VBS Driver Blocklist denying vulnerable RTCore64.sys.\n"
+          << "  [+] ETW Sensor  : Confirmed Microsoft-Windows-Threat-Intelligence APC containment active.\n"
+          << "  [+] SOAR Net    : Confirmed VLAN 99 automated host isolation enforcement.\n";
+    }
+    res.stdoutText = out.str();
+    return res;
+  }
+
+  if (cmd == "verify-defense" || cmd == "defend-check") {
+    std::ostringstream out;
+    out << "[Defense Posture Verification Engine · " << host.hostname << "]\n"
+        << "  Flags Triaged : " << res.flags.size() << "/" << host.flags.size() << "\n"
+        << "  Kernel Guard  : C++20 Range Isolation Active · No Lateral Escalation Permitted\n"
+        << "  Control Score : " << (res.flags.size() >= host.flags.size() ? "100/100 HARDENED" : "75/100 PARTIAL (capture remaining host flags & run 'patch all')")
+        << "\n";
+    res.stdoutText = out.str();
+    return res;
+  }
+
   res.stderrText = "redline-sh: " + cmd + ": command not found (type 'help' for supported range commands)\n";
   res.exitCode = 127;
   return res;
 }
 
-}  // namespace redline
-
-int main() {
-  std::ios::sync_with_stdio(false);
-  std::cin.tie(nullptr);
-
-  std::ostringstream inputBuf;
-  inputBuf << std::cin.rdbuf();
-  std::string payload = inputBuf.str();
-
-  auto hosts = redline::buildHosts();
-
+static std::string handleJsonRequest(const std::vector<HostSpec>& hosts, const std::string& payload) {
   if (payload.find("\"mode\":\"list-hosts\"") != std::string::npos ||
       payload.find("\"mode\": \"list-hosts\"") != std::string::npos) {
-    std::cout << "{\"hosts\":[";
+    std::ostringstream out;
+    out << "{\"hosts\":[";
     for (size_t i = 0; i < hosts.size(); ++i) {
       const auto& h = hosts[i];
-      if (i > 0) std::cout << ",";
-      std::cout << "{"
-                << "\"id\":\"" << redline::jsonEscape(h.id) << "\","
-                << "\"hostname\":\"" << redline::jsonEscape(h.hostname) << "\","
-                << "\"ip\":\"" << redline::jsonEscape(h.ip) << "\","
-                << "\"osBanner\":\"" << redline::jsonEscape(h.osBanner) << "\","
-                << "\"role\":\"" << redline::jsonEscape(h.role) << "\","
-                << "\"user\":\"" << redline::jsonEscape(h.user) << "\","
-                << "\"defaultCwd\":\"" << redline::jsonEscape(h.defaultCwd) << "\","
-                << "\"totalFlags\":" << h.flags.size()
-                << "}";
+      if (i > 0) out << ",";
+      out << "{"
+          << "\"id\":\"" << jsonEscape(h.id) << "\","
+          << "\"hostname\":\"" << jsonEscape(h.hostname) << "\","
+          << "\"ip\":\"" << jsonEscape(h.ip) << "\","
+          << "\"osBanner\":\"" << jsonEscape(h.osBanner) << "\","
+          << "\"role\":\"" << jsonEscape(h.role) << "\","
+          << "\"user\":\"" << jsonEscape(h.user) << "\","
+          << "\"defaultCwd\":\"" << jsonEscape(h.defaultCwd) << "\","
+          << "\"totalFlags\":" << h.flags.size()
+          << "}";
     }
-    std::cout << "]}\n";
-    return 0;
+    out << "]}";
+    return out.str();
   }
 
-  std::string hostId = redline::extractJsonStringField(payload, "hostId");
-  std::string cwd = redline::extractJsonStringField(payload, "cwd");
-  std::string command = redline::extractJsonStringField(payload, "command");
-  std::vector<std::string> existingFlags = redline::extractJsonStringArray(payload, "capturedFlags");
+  std::string hostId = extractJsonStringField(payload, "hostId");
+  std::string cwd = extractJsonStringField(payload, "cwd");
+  std::vector<std::string> existingFlags = extractJsonStringArray(payload, "capturedFlags");
 
-  const redline::HostSpec* targetHost = &hosts[0];
+  const HostSpec* targetHost = &hosts[0];
   for (const auto& h : hosts) {
     if (h.id == hostId) {
       targetHost = &h;
@@ -1453,19 +1512,98 @@ int main() {
     }
   }
 
-  auto res = redline::executeCommand(*targetHost, cwd, command, existingFlags);
-  std::cout << "{"
-            << "\"hostId\":\"" << redline::jsonEscape(targetHost->id) << "\","
-            << "\"cwd\":\"" << redline::jsonEscape(res.cwd) << "\","
-            << "\"stdout\":\"" << redline::jsonEscape(res.stdoutText) << "\","
-            << "\"stderr\":\"" << redline::jsonEscape(res.stderrText) << "\","
-            << "\"exitCode\":" << res.exitCode << ","
-            << "\"totalFlags\":" << targetHost->flags.size() << ","
-            << "\"capturedFlags\":[";
-  for (size_t i = 0; i < res.flags.size(); ++i) {
-    if (i > 0) std::cout << ",";
-    std::cout << "\"" << redline::jsonEscape(res.flags[i]) << "\"";
+  if (payload.find("\"mode\":\"batch\"") != std::string::npos ||
+      payload.find("\"mode\": \"batch\"") != std::string::npos) {
+    std::vector<std::string> commands = extractJsonStringArray(payload, "commands");
+    auto batchStart = std::chrono::steady_clock::now();
+    std::string curCwd = cwd.empty() ? targetHost->defaultCwd : cwd;
+    std::vector<std::string> curFlags = existingFlags;
+
+    std::ostringstream out;
+    out << "{"
+        << "\"hostId\":\"" << jsonEscape(targetHost->id) << "\","
+        << "\"steps\":[";
+
+    for (size_t i = 0; i < commands.size(); ++i) {
+      auto t0 = std::chrono::steady_clock::now();
+      ExecResult stepRes = executeCommand(*targetHost, curCwd, commands[i], curFlags);
+      auto t1 = std::chrono::steady_clock::now();
+      double stepMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+      curCwd = stepRes.cwd;
+      curFlags = stepRes.flags;
+
+      if (i > 0) out << ",";
+      out << "{"
+          << "\"command\":\"" << jsonEscape(commands[i]) << "\","
+          << "\"stdout\":\"" << jsonEscape(stepRes.stdoutText) << "\","
+          << "\"stderr\":\"" << jsonEscape(stepRes.stderrText) << "\","
+          << "\"exitCode\":" << stepRes.exitCode << ","
+          << "\"durationMs\":" << stepMs << ","
+          << "\"cwd\":\"" << jsonEscape(curCwd) << "\""
+          << "}";
+    }
+
+    auto batchEnd = std::chrono::steady_clock::now();
+    double totalMs = std::chrono::duration<double, std::milli>(batchEnd - batchStart).count();
+
+    out << "],"
+        << "\"cwd\":\"" << jsonEscape(curCwd) << "\","
+        << "\"totalFlags\":" << targetHost->flags.size() << ","
+        << "\"totalDurationMs\":" << totalMs << ","
+        << "\"capturedFlags\":[";
+    for (size_t i = 0; i < curFlags.size(); ++i) {
+      if (i > 0) out << ",";
+      out << "\"" << jsonEscape(curFlags[i]) << "\"";
+    }
+    out << "]}";
+    return out.str();
   }
-  std::cout << "]}\n";
+
+  std::string command = extractJsonStringField(payload, "command");
+  auto t0 = std::chrono::steady_clock::now();
+  auto res = executeCommand(*targetHost, cwd, command, existingFlags);
+  auto t1 = std::chrono::steady_clock::now();
+  double engineMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+  std::ostringstream out;
+  out << "{"
+      << "\"hostId\":\"" << jsonEscape(targetHost->id) << "\","
+      << "\"cwd\":\"" << jsonEscape(res.cwd) << "\","
+      << "\"stdout\":\"" << jsonEscape(res.stdoutText) << "\","
+      << "\"stderr\":\"" << jsonEscape(res.stderrText) << "\","
+      << "\"exitCode\":" << res.exitCode << ","
+      << "\"engineDurationMs\":" << engineMs << ","
+      << "\"totalFlags\":" << targetHost->flags.size() << ","
+      << "\"capturedFlags\":[";
+  for (size_t i = 0; i < res.flags.size(); ++i) {
+    if (i > 0) out << ",";
+    out << "\"" << jsonEscape(res.flags[i]) << "\"";
+  }
+  out << "]}";
+  return out.str();
+}
+
+}  // namespace redline
+
+int main(int argc, char** argv) {
+  std::ios::sync_with_stdio(false);
+  std::cin.tie(nullptr);
+
+  auto hosts = redline::buildHosts();
+
+  bool daemonMode = (argc > 1 && std::string(argv[1]) == "--daemon");
+  if (daemonMode) {
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      if (line.empty()) continue;
+      std::cout << redline::handleJsonRequest(hosts, line) << "\n" << std::flush;
+    }
+    return 0;
+  }
+
+  std::ostringstream inputBuf;
+  inputBuf << std::cin.rdbuf();
+  std::string payload = inputBuf.str();
+  std::cout << redline::handleJsonRequest(hosts, payload) << "\n";
   return 0;
 }

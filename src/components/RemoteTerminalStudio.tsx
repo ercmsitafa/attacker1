@@ -317,6 +317,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   // C++ / Rust / Go Systems Compiler Workbench state
   const [langTab, setLangTab] = useState<'cpp' | 'rust' | 'go'>('cpp');
   const [lastExecMs, setLastExecMs] = useState<number | null>(null);
+  const [lastEngineMs, setLastEngineMs] = useState<number | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
 
   const [cppCode, setCppCode] = useState(CPP_PRESETS[0].code);
@@ -445,9 +446,13 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
         cwd: string;
         stdout?: string;
         stderr?: string;
+        engineDurationMs?: number;
         capturedFlags?: string[];
         error?: string;
       };
+      if (typeof data.engineDurationMs === 'number') {
+        setLastEngineMs(Number(data.engineDurationMs.toFixed(3)));
+      }
 
       if (!res.ok || data.error) {
         setLines((prev) => [
@@ -519,6 +524,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
         cwd: string;
         capturedFlags?: string[];
         totalDurationMs?: number;
+        ipcDurationMs?: number;
         steps?: { command: string; stdout: string; stderr: string; durationMs: number; cwd: string }[];
         error?: string;
       };
@@ -529,7 +535,10 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
         ]);
       } else {
         if (typeof data.totalDurationMs === 'number') {
-          setLastExecMs(data.totalDurationMs);
+          setLastEngineMs(Number(data.totalDurationMs.toFixed(3)));
+        }
+        if (typeof data.ipcDurationMs === 'number') {
+          setLastExecMs(data.ipcDurationMs);
         }
         const newLines: TerminalLine[] = [];
         for (const step of data.steps || []) {
@@ -679,11 +688,11 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start md:self-auto">
+        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start md:self-auto">
           <button
             type="button"
             onClick={() => setStudioMode('remote')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'remote'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -695,7 +704,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           <button
             type="button"
             onClick={() => setStudioMode('compiler')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'compiler'
                 ? 'bg-[#DC2626] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -707,7 +716,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           <button
             type="button"
             onClick={() => setStudioMode('device-bridge')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               studioMode === 'device-bridge'
                 ? 'bg-[#09090B] text-white'
                 : 'text-zinc-700 hover:text-[#09090B]'
@@ -799,8 +808,9 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 </p>
                 <p className="text-[11px] font-mono text-zinc-400 tabular-nums">
                   CWD: {activeHost?.cwd || '/'} · Range Progress: {totalFlagsCaptured} /{' '}
-                  {totalFlagsAvailable || 24} Flags Captured
-                  {lastExecMs !== null ? ` · C++20 Exec: ${lastExecMs} ms` : ''}
+                  {totalFlagsAvailable || 24} Flags
+                  {lastEngineMs !== null ? ` · C++20 Kernel: ${lastEngineMs} ms` : ''}
+                  {lastExecMs !== null ? ` · Round-Trip: ${lastExecMs} ms` : ''}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -812,15 +822,24 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap"
                   >
                     <Play className="w-3 h-3" />
-                    <span>{batchBusy ? 'Running Pipeline...' : 'Run Fast C++20 Recon Chain'}</span>
+                    <span>{batchBusy ? 'Running...' : 'Fast Recon Chain'}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={batchBusy || execBusy}
+                  onClick={() => void runBatchPipeline(['patch all', 'verify-defense'])}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>Patch &amp; Verify Defense</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void runCommand('hint')}
                   className="px-3 py-1.5 text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 rounded-lg transition-colors whitespace-nowrap"
                 >
-                  Show Hint
+                  Hint
                 </button>
                 <button
                   type="button"
@@ -828,12 +847,12 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-zinc-800 hover:bg-[#DC2626] text-zinc-100 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Reset Host</span>
+                  <span>Reset</span>
                 </button>
               </div>
             </div>
 
-            {/* Quick Recon Commands Bar */}
+            {/* Quick Recon & Defense Commands Bar */}
             <div className="px-4 py-2.5 bg-zinc-100 border-b border-zinc-200 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-mono text-zinc-500 mr-1">Quick Exec:</span>
               {[
@@ -847,8 +866,8 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 'bloodhound',
                 'audit-mcp',
                 'pqc-check',
-                'ss -tulpn',
-                'objdump -d /opt/malware/beacon.bin',
+                'patch all',
+                'verify-defense',
               ].map((qcmd) => (
                 <button
                   key={qcmd}
@@ -973,11 +992,11 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
         /* NATIVE C++20 COMPILER, RUST & GO SYSTEMS SECURITY WORKBENCH */
         <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
           <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex flex-wrap p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+            <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
               <button
                 type="button"
                 onClick={() => setLangTab('cpp')}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   langTab === 'cpp'
                     ? 'bg-[#09090B] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'
@@ -988,7 +1007,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setLangTab('rust')}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   langTab === 'rust'
                     ? 'bg-[#DC2626] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'
@@ -999,7 +1018,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setLangTab('go')}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   langTab === 'go'
                     ? 'bg-[#09090B] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'

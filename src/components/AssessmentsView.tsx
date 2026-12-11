@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   FileText,
   Printer,
@@ -25,8 +27,10 @@ import {
   EarnedCertificate,
   buildEarnedCertificates,
   buildEarnedPathDiplomas,
+  buildVerificationUrl,
   exportCertificateToPdf,
   exportDiplomaToPdf,
+  exportTranscriptToPdf,
   generateQrDataUrl,
   renderCertificatePngWithQr,
   verifyCredentialId,
@@ -40,6 +44,9 @@ interface AssessmentsViewProps {
   initialVerifySignature?: string;
   progress: LearningProgressState;
   learnerName: string | null;
+  learnerHandle?: string;
+  learnerTitle?: string;
+  learnerOrganization?: string;
   onRecordExamScore: (courseId: string, scorePercent: number) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenLab?: (labId: Course['labId']) => void;
@@ -78,6 +85,9 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   initialVerifySignature,
   progress,
   learnerName,
+  learnerHandle,
+  learnerTitle,
+  learnerOrganization,
   onRecordExamScore,
   onOpenCourse,
   onOpenLab,
@@ -103,6 +113,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   > | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [transcriptBusy, setTranscriptBusy] = useState(false);
+  const [copiedVerifyUrl, setCopiedVerifyUrl] = useState(false);
 
   // Sync recipient name if profile certificateName updates from Account Hub
   useEffect(() => {
@@ -284,6 +296,44 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
     }
   };
 
+  const totalLessonsAll = useMemo(
+    () =>
+      courses.reduce(
+        (acc, c) => acc + c.modules.reduce((mAcc, m) => mAcc + m.lessons.length, 0),
+        0
+      ),
+    [courses]
+  );
+
+  const handleDownloadTranscript = async () => {
+    setTranscriptBusy(true);
+    try {
+      await exportTranscriptToPdf({
+        recipientName: customRecipient,
+        handle: learnerHandle || 'operator',
+        title: learnerTitle || 'Security Engineer',
+        organization: learnerOrganization || 'Independent Lab',
+        earnedCertificates,
+        earnedDiplomas,
+        totalLessonsCompleted: progress.completedLessons.length,
+        totalLessonsCount: totalLessonsAll,
+        totalLabsCompleted: progress.completedLabs.length,
+        flagsCapturedCount: (progress.capturedFlags || []).length,
+        ctfSolvedCount: (progress.solvedChallenges || []).length,
+        competitionPoints: progress.competitionPoints || 0,
+      });
+    } finally {
+      setTranscriptBusy(false);
+    }
+  };
+
+  const handleCopyVerifyLink = (cert: EarnedCertificate) => {
+    const url = buildVerificationUrl(window.location.origin, cert);
+    void navigator.clipboard?.writeText(url);
+    setCopiedVerifyUrl(true);
+    window.setTimeout(() => setCopiedVerifyUrl(false), 1800);
+  };
+
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60)
       .toString()
@@ -297,22 +347,22 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
       <div className="border-b border-zinc-200 pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-mono font-semibold text-[#DC2626] mb-2">
-            SCENARIO EXAMS, TIMED DRILLS &amp; QR-SIGNED CREDENTIAL STUDIO
+            INTERNATIONAL SCORE-DRIVEN CREDENTIALS · NIST / ISO-27001 / MITRE
           </p>
           <h1 className="font-display text-3xl font-bold text-[#09090B] tracking-tight">
-            Technical Assessments &amp; Verified PDF Certificates
+            Technical Assessments, Transcripts &amp; PDF Certificates
           </h1>
           <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
-            Earn cryptographically signed PDF &amp; PNG certificates featuring scannable QR verification codes across all {courses.length} master courses, or sharpen readiness in Timed Track Quiz Drills.
+            Earn internationally aligned, QR-signed PDF certificates driven by your exam, lab, curriculum, range flag, and competition scores across {courses.length} courses.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-          <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0 max-w-full">
+          <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
             <button
               type="button"
               onClick={() => setViewMode('exams')}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'exams'
                   ? 'bg-[#09090B] text-white'
                   : 'text-zinc-700 hover:text-[#09090B]'
@@ -323,7 +373,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('quiz-drill')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'quiz-drill'
                   ? 'bg-[#DC2626] text-white'
                   : 'text-zinc-700 hover:text-[#09090B]'
@@ -333,8 +383,17 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               <span>Timed Practice Quiz</span>
             </button>
           </div>
-          <span className="text-xs font-mono text-zinc-700 tabular-nums">
-            {earnedCertificates.length}/{courses.length} Certs · {earnedDiplomas.length} Diplomas
+          <button
+            type="button"
+            disabled={transcriptBusy}
+            onClick={() => void handleDownloadTranscript()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-white border border-zinc-300 hover:border-[#09090B] rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#DC2626]" />
+            <span>{transcriptBusy ? 'Exporting...' : 'Official Transcript PDF'}</span>
+          </button>
+          <span className="text-xs font-mono text-zinc-700 tabular-nums whitespace-nowrap">
+            {earnedCertificates.length}/{courses.length} Certs · {earnedCertificates.reduce((s, c) => s + c.cpeCredits, 0)} CPE
           </span>
         </div>
       </div>
@@ -720,21 +779,21 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 max-w-full">
                     <div className="px-3.5 py-2 bg-[#09090B] text-white rounded-lg border-t-4 border-[#DC2626] font-mono text-xs tabular-nums">
                       <span className="font-bold text-emerald-400">
-                        {activeCertificate.honors ? 'PASSED WITH HONORS' : 'STATUS: PASSED'}
+                        {activeCertificate.internationalTier.toUpperCase()}
                       </span>
                       <span className="text-zinc-300 ml-2">
-                        · {activeCertificate.compositeMark}% ({activeCertificate.gradeBand})
+                        · {activeCertificate.compositeMark}% ({activeCertificate.gradeBand}) · {activeCertificate.cpeCredits} CPE
                       </span>
                     </div>
 
-                    <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+                    <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
                       {(
                         [
                           { id: 'preview', label: 'Credential' },
-                          { id: 'marks', label: 'Marks Breakdown' },
+                          { id: 'marks', label: 'Marks & Standards' },
                           { id: 'proof', label: 'Crypto Proof' },
                         ] as const
                       ).map((tab) => (
@@ -742,7 +801,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                           key={tab.id}
                           type="button"
                           onClick={() => setCertTab(tab.id)}
-                          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                             certTab === tab.id
                               ? 'bg-[#09090B] text-white'
                               : 'text-zinc-700 hover:text-[#09090B]'
@@ -759,7 +818,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6 border-b border-zinc-200 pb-6">
                     <div className="space-y-3 flex-1">
                       <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
-                        This Official Credential Certifies That
+                        This International Credential Certifies That
                       </p>
                       <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#09090B] tracking-tight">
                         {activeCertificate.recipientName}
@@ -781,15 +840,16 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                           </p>
                         </div>
                         <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
-                          <p className="text-[11px] font-mono text-zinc-500">PRACTICAL LAB</p>
+                          <p className="text-[11px] font-mono text-zinc-500">LAB &amp; PRACTICAL</p>
                           <p className="font-display text-lg font-bold text-emerald-700 tabular-nums">
-                            {activeCertificate.labPassed ? '100% · PASS' : 'PENDING'}
+                            {activeCertificate.labPassed ? '100%' : '0%'}
+                            {activeCertificate.practicalBonus > 0 ? ` (+${activeCertificate.practicalBonus}%)` : ''}
                           </p>
                         </div>
                         <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
-                          <p className="text-[11px] font-mono text-zinc-500">LESSONS</p>
+                          <p className="text-[11px] font-mono text-zinc-500">CPE / CEU CREDITS</p>
                           <p className="font-display text-lg font-bold text-[#09090B] tabular-nums">
-                            {activeCertificate.lessonsCompletedCount}/{activeCertificate.lessonsTotalCount}
+                            {activeCertificate.cpeCredits} CPE · {activeCertificate.ceuCredits} CEU
                           </p>
                         </div>
                         <div className="p-3 bg-[#FAFAFA] border border-zinc-200 rounded-lg">
@@ -807,8 +867,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         <p className="text-[#DC2626] font-semibold">
                           DIGITAL SIGNATURE: {activeCertificate.signature}
                         </p>
+                        <p className="text-zinc-600">
+                          {activeCertificate.nistNiceRole} · {activeCertificate.iso27001Domain}
+                        </p>
                         <p className="text-zinc-500">
-                          Issued {activeCertificate.issuedDate} · Track: {activeCertificate.track} · {activeCertificate.durationHours} Credit Hours
+                          Issued {activeCertificate.issuedDate} · Track: {activeCertificate.track} · {activeCertificate.mitreFocus}
                         </p>
                       </div>
                     </div>
@@ -948,6 +1011,18 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
+                      onClick={() => handleCopyVerifyLink(activeCertificate)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-zinc-100 border border-zinc-200 hover:bg-zinc-200 rounded-lg transition-colors"
+                    >
+                      {copiedVerifyUrl ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedVerifyUrl ? 'Copied Verify Link' : 'Copy Verification Link'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setVerifyQuery(activeCertificate.credentialId);
                         setVerifyFeedback(
@@ -960,7 +1035,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       }}
                       className="px-3.5 py-2 text-xs font-semibold text-[#09090B] bg-zinc-100 border border-zinc-200 hover:bg-zinc-200 rounded-lg transition-colors"
                     >
-                      Verify Serial &amp; Signature
+                      Verify Serial
                     </button>
                     <button
                       type="button"
@@ -976,7 +1051,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-zinc-800 rounded-lg transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Download QR PNG (.PNG)</span>
+                      <span>QR PNG</span>
                     </button>
                     <button
                       type="button"

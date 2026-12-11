@@ -1,10 +1,11 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { execFile, execFileSync } from 'node:child_process';
+import { ChildProcessWithoutNullStreams, execFile, execFileSync, spawn } from 'node:child_process';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import tls from 'node:tls';
 import { promisify } from 'node:util';
 import {
@@ -110,7 +111,80 @@ function ensureNativeRangeBinary(): void {
   }
 }
 
-async function runNativeRange(inputJson: Record<string, unknown>): Promise<Record<string, unknown>> {
+interface DaemonWaiter {
+  resolve: (value: Record<string, unknown>) => void;
+  reject: (reason?: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+let cppDaemon: ChildProcessWithoutNullStreams | null = null;
+let cppDaemonLineReader: readline.Interface | null = null;
+const cppDaemonWaiters: DaemonWaiter[] = [];
+let cppDaemonQueue: Promise<void> = Promise.resolve();
+
+function teardownCppDaemon(reason: string): void {
+  if (cppDaemonLineReader) {
+    cppDaemonLineReader.close();
+    cppDaemonLineReader = null;
+  }
+  if (cppDaemon) {
+    try {
+      cppDaemon.kill();
+    } catch {
+      // Ignore already exited
+    }
+    cppDaemon = null;
+  }
+  while (cppDaemonWaiters.length > 0) {
+    const waiter = cppDaemonWaiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error(reason));
+    }
+  }
+}
+
+function getOrStartCppDaemon(): ChildProcessWithoutNullStreams {
+  ensureNativeRangeBinary();
+  if (cppDaemon && cppDaemon.exitCode === null && !cppDaemon.killed) {
+    return cppDaemon;
+  }
+
+  const proc = spawn(NATIVE_BIN_PATH, ['--daemon'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: {},
+  });
+  const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
+
+  rl.on('line', (line) => {
+    const waiter = cppDaemonWaiters.shift();
+    if (!waiter) return;
+    clearTimeout(waiter.timer);
+    try {
+      waiter.resolve(JSON.parse(line) as Record<string, unknown>);
+    } catch (err) {
+      waiter.reject(err);
+    }
+  });
+
+  proc.on('exit', (code) => {
+    if (cppDaemon === proc) {
+      teardownCppDaemon(`C++20 range daemon exited with code ${code ?? 'unknown'}`);
+    }
+  });
+
+  proc.on('error', (err) => {
+    if (cppDaemon === proc) {
+      teardownCppDaemon(`C++20 range daemon error: ${err.message}`);
+    }
+  });
+
+  cppDaemon = proc;
+  cppDaemonLineReader = rl;
+  return proc;
+}
+
+async function runNativeRangeSingleShot(inputJson: Record<string, unknown>): Promise<Record<string, unknown>> {
   ensureNativeRangeBinary();
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -134,6 +208,38 @@ async function runNativeRange(inputJson: Record<string, unknown>): Promise<Recor
       child.stdin.end();
     }
   });
+}
+
+async function runNativeRange(inputJson: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const execTask = (): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      try {
+        const proc = getOrStartCppDaemon();
+        const timer = setTimeout(() => {
+          const idx = cppDaemonWaiters.findIndex((w) => w.timer === timer);
+          if (idx !== -1) cppDaemonWaiters.splice(idx, 1);
+          teardownCppDaemon('C++20 range daemon response timeout');
+          reject(new Error('C++20 daemon request timed out.'));
+        }, 2500);
+
+        cppDaemonWaiters.push({ resolve, reject, timer });
+        proc.stdin.write(`${JSON.stringify(inputJson)}\n`);
+      } catch (err) {
+        reject(err);
+      }
+    });
+
+  const runPromise = cppDaemonQueue.then(execTask, execTask);
+  cppDaemonQueue = runPromise.then(
+    () => undefined,
+    () => undefined
+  );
+
+  try {
+    return await runPromise;
+  } catch {
+    return runNativeRangeSingleShot(inputJson);
+  }
 }
 
 function sanitizeSessionId(raw: unknown): string {
@@ -187,7 +293,8 @@ async function startServer() {
     res.json({
       ok: true,
       cppEngineReady: fs.existsSync(NATIVE_BIN_PATH),
-      compiler: 'g++ (C++20)',
+      daemonMode: Boolean(cppDaemon && cppDaemon.exitCode === null),
+      compiler: 'g++ (C++20 Persistent Daemon)',
     });
   });
 
@@ -264,7 +371,7 @@ async function startServer() {
       const commands = rawCmds
         .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
         .map((c) => c.trim().slice(0, 512))
-        .slice(0, 10);
+        .slice(0, 12);
 
       if (commands.length === 0) {
         res.status(400).json({ error: 'Provide at least one range command for batch execution.' });
@@ -272,51 +379,49 @@ async function startServer() {
       }
 
       const session = getOrCreateSession(sessionId);
-      let curState = session.hostStates[hostId] || { cwd: '', capturedFlags: [] };
-      const batchStart = performance.now();
-      const steps: {
-        command: string;
-        stdout: string;
-        stderr: string;
-        durationMs: number;
-        cwd: string;
-      }[] = [];
+      const curState = session.hostStates[hostId] || { cwd: '', capturedFlags: [] };
+      const t0 = performance.now();
+      const result = await runNativeRange({
+        mode: 'batch',
+        hostId,
+        cwd: curState.cwd,
+        capturedFlags: curState.capturedFlags,
+        commands,
+      });
+      const ipcDurationMs = Number((performance.now() - t0).toFixed(2));
 
-      let resolvedHostId = hostId;
-      for (const cmd of commands) {
-        const t0 = performance.now();
-        const result = await runNativeRange({
-          hostId,
-          cwd: curState.cwd,
-          command: cmd,
-          capturedFlags: curState.capturedFlags,
-        });
-        const dur = Number((performance.now() - t0).toFixed(2));
-        resolvedHostId = String(result.hostId || hostId);
-        const nextCwd = typeof result.cwd === 'string' ? result.cwd : curState.cwd;
-        const nextFlags = Array.isArray(result.capturedFlags)
-          ? result.capturedFlags.map((f) => String(f))
-          : curState.capturedFlags;
+      const resolvedHostId = String(result.hostId || hostId);
+      const nextCwd = typeof result.cwd === 'string' ? result.cwd : curState.cwd;
+      const nextFlags = Array.isArray(result.capturedFlags)
+        ? result.capturedFlags.map((f) => String(f))
+        : curState.capturedFlags;
+      const rawSteps = Array.isArray(result.steps) ? result.steps : [];
 
-        curState = { cwd: nextCwd, capturedFlags: nextFlags };
-        steps.push({
-          command: cmd,
-          stdout: typeof result.stdout === 'string' ? result.stdout : '',
-          stderr: typeof result.stderr === 'string' ? result.stderr : '',
-          durationMs: dur,
-          cwd: nextCwd,
-        });
-      }
-
-      session.hostStates[resolvedHostId] = curState;
-      const totalDurationMs = Number((performance.now() - batchStart).toFixed(2));
+      session.hostStates[resolvedHostId] = {
+        cwd: nextCwd,
+        capturedFlags: nextFlags,
+      };
 
       res.json({
         hostId: resolvedHostId,
-        cwd: curState.cwd,
-        capturedFlags: curState.capturedFlags,
-        totalDurationMs,
-        steps,
+        cwd: nextCwd,
+        capturedFlags: nextFlags,
+        totalDurationMs:
+          typeof result.totalDurationMs === 'number'
+            ? Number(result.totalDurationMs.toFixed(3))
+            : ipcDurationMs,
+        ipcDurationMs,
+        steps: rawSteps.map((step) => {
+          const s = step as Record<string, unknown>;
+          return {
+            command: String(s.command || ''),
+            stdout: String(s.stdout || ''),
+            stderr: String(s.stderr || ''),
+            durationMs:
+              typeof s.durationMs === 'number' ? Number(s.durationMs.toFixed(3)) : 0,
+            cwd: String(s.cwd || nextCwd),
+          };
+        }),
       });
     } catch (err) {
       res.status(500).json({

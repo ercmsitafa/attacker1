@@ -16,11 +16,93 @@ export interface EarnedCertificate {
   lessonsTotalCount: number;
   labPassed: boolean;
   compositeMark: number;
+  practicalBonus: number;
   gradeBand: 'A+' | 'A' | 'B+';
+  internationalTier:
+    | 'Distinction (First Class)'
+    | 'Merit (Second Class Honors)'
+    | 'Pass (Accredited)';
+  cpeCredits: number;
+  ceuCredits: number;
+  nistNiceRole: string;
+  iso27001Domain: string;
+  mitreFocus: string;
   honors: boolean;
   durationHours: number;
   skills: string[];
   issuedDate: string;
+}
+
+export interface TrackInternationalStandards {
+  nistNiceRole: string;
+  iso27001Domain: string;
+  mitreFocus: string;
+}
+
+export function getTrackInternationalStandards(track: CourseTrack): TrackInternationalStandards {
+  switch (track) {
+    case 'Offensive & Network':
+      return {
+        nistNiceRole: 'NIST NICE SP-TST-001 · Exploitation & Vulnerability Analyst',
+        iso27001Domain: 'ISO/IEC 27001 A.8.20 Network & Perimeter Controls',
+        mitreFocus: 'MITRE ATT&CK TA0001–TA0008 Reconnaissance & Lateral Movement',
+      };
+    case 'Application Security':
+      return {
+        nistNiceRole: 'NIST NICE SP-DEV-001 · Secure Software & AppSec Architect',
+        iso27001Domain: 'ISO/IEC 27001 A.8.25–A.8.28 Secure SDLC Engineering',
+        mitreFocus: 'OWASP Top 10 / ASVS L3 & CWE Injection Prevention',
+      };
+    case 'Defensive & Blue Team':
+      return {
+        nistNiceRole: 'NIST NICE PR-CDA-001 · Cyber Defense Incident Responder',
+        iso27001Domain: 'ISO/IEC 27001 A.5.24–A.8.16 Monitoring & IR Readiness',
+        mitreFocus: 'MITRE D3FEND · Sigma Detection & DFIR Triage',
+      };
+    case 'Cryptography & IAM':
+      return {
+        nistNiceRole: 'NIST NICE SP-ARC-002 · Cryptographic & Identity Architect',
+        iso27001Domain: 'ISO/IEC 27001 A.8.24 Cryptographic Key & PQC Controls',
+        mitreFocus: 'NIST FIPS 203/204 Post-Quantum & Zero-Trust Identity',
+      };
+    case 'Cloud & DevSecOps':
+      return {
+        nistNiceRole: 'NIST NICE SP-SYS-002 · Cloud & Kubernetes Security Engineer',
+        iso27001Domain: 'ISO/IEC 27001 A.8.9 & ISO 27017 Cloud Workload Isolation',
+        mitreFocus: 'MITRE ATT&CK Cloud / Containers Matrix & SLSA L3',
+      };
+    case 'Malware & Binary':
+      return {
+        nistNiceRole: 'NIST NICE AN-TWA-001 · Threat & Malware Reverse Engineer',
+        iso27001Domain: 'ISO/IEC 27001 A.8.7 Malware & Kernel Execution Protection',
+        mitreFocus: 'MITRE ATT&CK T1055/T1027 · ELF/PE Disassembly & YARA',
+      };
+    case 'Wireless & Air':
+      return {
+        nistNiceRole: 'NIST NICE SP-NET-001 · RF, 5G & Wireless Defense Specialist',
+        iso27001Domain: 'ISO/IEC 27001 A.8.21 Wireless & Carrier Transport Security',
+        mitreFocus: '3GPP 5G SBA Security & RF Spectrum Intrusion Prevention',
+      };
+    case 'IoT & Devices':
+      return {
+        nistNiceRole: 'NIST NICE SP-SYS-001 · Embedded & OT Hardware Engineer',
+        iso27001Domain: 'IEC 62443 & ISO/IEC 27001 A.8.1 Endpoint Hardware Integrity',
+        mitreFocus: 'MITRE ATT&CK ICS / CAN-Bus & Firmware Root-of-Trust',
+      };
+    case 'Emerging Tech & AI':
+      return {
+        nistNiceRole: 'NIST NICE SP-AI-001 · Frontier AI & Agent Security Specialist',
+        iso27001Domain: 'ISO/IEC 42001 AI Risk Governance & Model Isolation',
+        mitreFocus: 'MITRE ATLAS · OWASP LLM & MCP Tool Guardrails',
+      };
+    case 'Systems & Memory':
+    default:
+      return {
+        nistNiceRole: 'NIST NICE SP-DEV-002 · Systems, Kernel & Memory Safety Engineer',
+        iso27001Domain: 'ISO/IEC 27001 A.8.26 Low-Level Runtime & Enclave Defense',
+        mitreFocus: 'CWE Memory Safety, C++20/Rust Safety & Silicon TEE Isolation',
+      };
+  }
 }
 
 export function computeCredentialChecksum(
@@ -81,6 +163,9 @@ export function buildEarnedCertificates(
 ): EarnedCertificate[] {
   const cleanName = recipientName.trim() || 'Security Practitioner';
   const issuedDate = new Date().toISOString().slice(0, 10);
+  const practicalActivitiesCount =
+    (progress.capturedFlags?.length || 0) + (progress.solvedChallenges?.length || 0);
+  const practicalBonus = Math.min(5, Math.floor(practicalActivitiesCount / 3));
 
   return courses
     .map((course) => {
@@ -99,11 +184,21 @@ export function buildEarnedCertificates(
       );
       const lessonRatio =
         sum.totalLessonsCount > 0 ? sum.completedLessonsCount / sum.totalLessonsCount : 1;
-      const compositeMark = Math.round(
+      const baseComposite = Math.round(
         sum.examBestScore * 0.7 + (sum.labCompleted ? 15 : 0) + lessonRatio * 15
       );
+      const compositeMark = Math.min(100, baseComposite + practicalBonus);
       const gradeBand: 'A+' | 'A' | 'B+' =
-        compositeMark >= 95 ? 'A+' : compositeMark >= 90 ? 'A' : 'B+';
+        compositeMark >= 94 ? 'A+' : compositeMark >= 88 ? 'A' : 'B+';
+      const internationalTier: EarnedCertificate['internationalTier'] =
+        compositeMark >= 92
+          ? 'Distinction (First Class)'
+          : compositeMark >= 86
+          ? 'Merit (Second Class Honors)'
+          : 'Pass (Accredited)';
+      const standards = getTrackInternationalStandards(course.track);
+      const cpeCredits = Math.max(1, Math.round(course.durationHours));
+      const ceuCredits = Number((course.durationHours * 0.1).toFixed(1));
 
       return {
         credentialId,
@@ -118,8 +213,15 @@ export function buildEarnedCertificates(
         lessonsTotalCount: sum.totalLessonsCount,
         labPassed: sum.labCompleted,
         compositeMark,
+        practicalBonus,
         gradeBand,
-        honors: sum.examBestScore >= 90,
+        internationalTier,
+        cpeCredits,
+        ceuCredits,
+        nistNiceRole: standards.nistNiceRole,
+        iso27001Domain: standards.iso27001Domain,
+        mitreFocus: standards.mitreFocus,
+        honors: compositeMark >= 90,
         durationHours: course.durationHours,
         skills: course.tools,
         issuedDate,
@@ -291,16 +393,16 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
 
   // Top-right Issued + PASSED Badge
   doc.setFillColor(9, 9, 11);
-  doc.rect(w - 252, 64, 188, 50, 'F');
+  doc.rect(w - 278, 64, 214, 52, 'F');
   doc.setFillColor(cert.honors ? 220 : 16, cert.honors ? 38 : 185, cert.honors ? 38 : 129);
-  doc.rect(w - 252, 64, 188, 6, 'F');
+  doc.rect(w - 278, 64, 214, 6, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(cert.honors ? 'PASSED WITH HONORS' : 'STATUS: PASSED', w - 240, 86);
+  doc.setFontSize(9);
+  doc.text(cert.internationalTier.toUpperCase(), w - 268, 86);
   doc.setTextColor(212, 212, 216);
-  doc.setFontSize(8.5);
-  doc.text(`MARK: ${cert.compositeMark}% (${cert.gradeBand}) · ${cert.issuedDate}`, w - 240, 102);
+  doc.setFontSize(8.2);
+  doc.text(`MARK: ${cert.compositeMark}% (${cert.gradeBand}) · ${cert.cpeCredits} CPE (${cert.ceuCredits} CEU)`, w - 268, 102);
 
   // Divider
   doc.setDrawColor(228, 228, 231);
@@ -311,22 +413,22 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setTextColor(82, 82, 91);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('THIS CREDENTIAL CERTIFIES THAT', 64, 162);
+  doc.text('THIS INTERNATIONAL CREDENTIAL CERTIFIES THAT', 64, 160);
 
   // Recipient Name
   doc.setTextColor(9, 9, 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(34);
-  doc.text(cert.recipientName, 64, 204, { maxWidth: w - 128 });
+  doc.text(cert.recipientName, 64, 202, { maxWidth: w - 128 });
 
   // Description
   doc.setTextColor(82, 82, 91);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.text(
-    'HAS COMPLETED ALL TECHNICAL CURRICULUM MODULES, HANDS-ON EXPLOIT & DEFENSE LABS, AND PASSED THE SCENARIO CERTIFICATION EXAMINATION FOR',
+    'HAS COMPLETED ALL TECHNICAL CURRICULUM MODULES, PRACTICAL LABS, AND PASSED THE SCENARIO CERTIFICATION EXAMINATION FOR',
     64,
-    236,
+    234,
     { maxWidth: w - 140 }
   );
 
@@ -334,24 +436,30 @@ export async function exportCertificateToPdf(cert: EarnedCertificate): Promise<v
   doc.setTextColor(9, 9, 11);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
-  doc.text(cert.courseTitle, 64, 286, { maxWidth: w - 140 });
+  doc.text(cert.courseTitle, 64, 280, { maxWidth: w - 140 });
 
-  // Marks & Spec Strip
+  // Marks & International Standards Spec Strip
   doc.setTextColor(82, 82, 91);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9.2);
   doc.text(
-    `EXAM: ${cert.examScore}% PASS  ·  LAB: ${cert.labPassed ? '100% PASS' : 'PENDING'}  ·  LESSONS: ${cert.lessonsCompletedCount}/${cert.lessonsTotalCount}  ·  COMPOSITE: ${cert.compositeMark}% (${cert.gradeBand})`,
+    `EXAM: ${cert.examScore}% PASS · LAB: ${cert.labPassed ? '100% PASS' : 'PENDING'} · MODULES: ${cert.lessonsCompletedCount}/${cert.lessonsTotalCount} · BONUS: +${cert.practicalBonus}% · COMPOSITE: ${cert.compositeMark}% (${cert.gradeBand})`,
     64,
-    324
+    314
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.text(
-    `TRACK: ${cert.track.toUpperCase()} · ${cert.durationHours} HRS · TOOLS: ${cert.skills.slice(0, 5).join(' · ')}`,
+    `${cert.nistNiceRole}  ·  ${cert.iso27001Domain}`,
     64,
-    346,
-    { maxWidth: w - 250 }
+    334,
+    { maxWidth: w - 140 }
+  );
+  doc.text(
+    `TRACK: ${cert.track.toUpperCase()} · ${cert.cpeCredits} CPE / ${cert.ceuCredits} CEU · STANDARDS: ${cert.mitreFocus}`,
+    64,
+    350,
+    { maxWidth: w - 230 }
   );
 
   // Cryptographic Signature & Verification Metadata Box
@@ -751,5 +859,187 @@ export async function exportDiplomaToPdf(
   }
 
   doc.save(`${diploma.credentialId}-DIPLOMA.pdf`);
+}
+
+export interface TranscriptExportInput {
+  recipientName: string;
+  handle: string;
+  title: string;
+  organization: string;
+  earnedCertificates: EarnedCertificate[];
+  earnedDiplomas: { path: SkillPath; credentialId: string; signature: string; avgScore: number }[];
+  totalLessonsCompleted: number;
+  totalLessonsCount: number;
+  totalLabsCompleted: number;
+  flagsCapturedCount: number;
+  ctfSolvedCount: number;
+  competitionPoints: number;
+}
+
+export async function exportTranscriptToPdf(input: TranscriptExportInput): Promise<void> {
+  const cleanName = input.recipientName.trim() || 'Security Practitioner';
+  const issuedDate = new Date().toISOString().slice(0, 10);
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'a4',
+  });
+
+  const w = doc.internal.pageSize.getWidth(); // 595.28
+  const h = doc.internal.pageSize.getHeight(); // 841.89
+
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, w, h, 'F');
+
+  // Top Header Strip
+  doc.setFillColor(9, 9, 11);
+  doc.rect(0, 0, w, 92, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(0, 92, w, 5, 'F');
+
+  // Logo Mark
+  doc.setFillColor(220, 38, 38);
+  doc.roundedRect(36, 22, 42, 46, 5, 5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text('R', 49, 53);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.text('REDLINE ACADEMY · INTERNATIONAL ACADEMIC TRANSCRIPT', 92, 44);
+  doc.setTextColor(212, 212, 216);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(9);
+  doc.text(`VERIFIED COMPETENCY & CPE RECORD · ISSUED ${issuedDate}`, 92, 62);
+
+  // Learner Summary Block
+  const totalCpe = input.earnedCertificates.reduce((s, c) => s + c.cpeCredits, 0);
+  const avgComposite =
+    input.earnedCertificates.length > 0
+      ? Math.round(
+          input.earnedCertificates.reduce((s, c) => s + c.compositeMark, 0) /
+            input.earnedCertificates.length
+        )
+      : 0;
+
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text(cleanName, 36, 128);
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(82, 82, 91);
+  doc.text(
+    `@${input.handle || 'operator'}  ·  ${input.title || 'Security Engineer'}  ·  ${input.organization || 'Independent Lab'}`,
+    36,
+    144
+  );
+
+  // Key Totals Box
+  doc.setFillColor(250, 250, 250);
+  doc.setDrawColor(228, 228, 231);
+  doc.rect(36, 160, w - 72, 54, 'FD');
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(9);
+  doc.text(
+    `CERTIFICATES: ${input.earnedCertificates.length}   DIPLOMAS: ${input.earnedDiplomas.length}   TOTAL CPE CREDITS: ${totalCpe} HRS   AVG COMPOSITE: ${avgComposite}%`,
+    48,
+    182
+  );
+  doc.setTextColor(82, 82, 91);
+  doc.setFont('courier', 'normal');
+  doc.text(
+    `MODULES: ${input.totalLessonsCompleted}/${input.totalLessonsCount}   LABS: ${input.totalLabsCompleted}/20   RANGE FLAGS: ${input.flagsCapturedCount}/24   CTF SOLVED: ${input.ctfSolvedCount} (${input.competitionPoints} PTS)`,
+    48,
+    200
+  );
+
+  // Certificates Table Header
+  let y = 240;
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('ACCREDITED COURSE CREDENTIALS & NIST/ISO ALIGNMENT', 36, y);
+  y += 14;
+
+  doc.setFillColor(9, 9, 11);
+  doc.rect(36, y, w - 72, 20, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(8);
+  doc.text('CODE', 44, y + 13);
+  doc.text('COURSE & INTERNATIONAL ALIGNMENT', 96, y + 13);
+  doc.text('EXAM', 358, y + 13);
+  doc.text('MARK', 398, y + 13);
+  doc.text('CPE', 446, y + 13);
+  doc.text('CREDENTIAL ID', 480, y + 13);
+  y += 28;
+
+  if (input.earnedCertificates.length === 0) {
+    doc.setTextColor(113, 113, 122);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.text('No completed certificates recorded on this transcript yet. Complete a course exam (80%+), lab, and lessons to populate.', 36, y, {
+      maxWidth: w - 72,
+    });
+    y += 28;
+  } else {
+    for (const cert of input.earnedCertificates.slice(0, 14)) {
+      if (y > h - 130) break;
+      doc.setTextColor(9, 9, 11);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8);
+      doc.text(cert.courseCode, 44, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(cert.courseTitle.slice(0, 44), 96, y);
+      doc.setFont('courier', 'normal');
+      doc.text(`${cert.examScore}%`, 358, y);
+      doc.text(`${cert.compositeMark}% ${cert.gradeBand}`, 398, y);
+      doc.text(`${cert.cpeCredits}h`, 446, y);
+      doc.text(cert.credentialId.slice(0, 18), 480, y);
+
+      y += 12;
+      doc.setTextColor(113, 113, 122);
+      doc.setFontSize(7);
+      doc.text(`${cert.nistNiceRole} · ${cert.iso27001Domain}`.slice(0, 88), 96, y);
+      y += 12;
+      doc.setDrawColor(238, 238, 240);
+      doc.line(36, y, w - 36, y);
+      y += 12;
+    }
+  }
+
+  // Footer & Signatures
+  const footerY = h - 108;
+  doc.setDrawColor(212, 212, 216);
+  doc.line(36, footerY, w - 36, footerY);
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Dr. M. Vance — Director of Offensive Research', 36, footerY + 26);
+  doc.text('E. Sato — Chief Systems & Cryptography Architect', 36, footerY + 42);
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(113, 113, 122);
+  doc.text('Official machine-verifiable transcript generated by Redline Academy Assessment Board.', 36, footerY + 64);
+
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'https://redline.academy';
+    const verifyUrl = `${base.replace(/\/+$/, '')}/assessments`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      width: 160,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+    });
+    doc.setDrawColor(9, 9, 11);
+    doc.rect(w - 112, footerY + 10, 76, 76);
+    doc.addImage(qrDataUrl, 'PNG', w - 108, footerY + 14, 68, 68);
+  } catch {
+    // Ignore headless QR error
+  }
+
+  doc.save(`REDLINE-TRANSCRIPT-${(input.handle || 'operator').toUpperCase()}-${issuedDate}.pdf`);
 }
 

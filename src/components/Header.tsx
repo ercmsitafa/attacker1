@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { ActiveView } from '../types/curriculum';
+import { buildPathForView } from '../utils/routing';
 import { RedlineLogoMark } from './RedlineLogoMark';
 
 interface HeaderProps {
@@ -42,10 +43,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-zinc-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
         {/* Zone 1: Brand Crest + Wordmark */}
         <a
-          href="#welcome"
+          href="/"
           onClick={(e) => {
             e.preventDefault();
             onNavigate('welcome');
@@ -63,10 +64,13 @@ export const Header: React.FC<HeaderProps> = ({
             const isActive =
               item.id === 'catalog' ? isCatalogOrCourse : activeView === item.id;
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
+                href={buildPathForView(item.id)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate(item.id);
+                }}
                 className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#DC2626] ${
                   isActive
                     ? 'text-[#09090B]'
@@ -80,16 +84,17 @@ export const Header: React.FC<HeaderProps> = ({
                     className="absolute inset-x-0 -bottom-1 h-0.5 bg-[#DC2626]"
                   />
                 )}
-              </button>
+              </a>
             );
           })}
         </nav>
 
         {/* Zone 3: 1 primary action opening Account, Profile, Winning Progress & Settings */}
         <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
+          <a
+            href="/profile"
+            onClick={(e) => {
+              e.preventDefault();
               onNavigate('profile');
               setMobileMenuOpen(false);
             }}
@@ -102,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             {accountLabel}
-          </button>
+          </a>
 
           <button
             type="button"

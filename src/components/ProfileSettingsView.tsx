@@ -1,30 +1,38 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  BookOpen,
   CheckCircle2,
   Download,
+  ExternalLink,
+  FileText,
   LogIn,
   LogOut,
   RotateCcw,
   Save,
+  Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Trophy,
   User as UserIcon,
 } from 'lucide-react';
 import {
   AvatarPreset,
   Course,
+  CourseTrack,
   LearningProgressState,
   SkillPath,
   StudyNote,
   UserPreferences,
   UserProfileData,
 } from '../types/curriculum';
+import { computeCourseCompletion } from '../utils/courseProgress';
 import {
   EarnedCertificate,
   buildEarnedCertificates,
   buildEarnedPathDiplomas,
+  exportTranscriptToPdf,
 } from '../utils/certificateEngine';
 import { AvatarGlyph } from './CompetitionsView';
 import { RedlineLogoMark } from './RedlineLogoMark';
@@ -46,6 +54,8 @@ interface ProfileSettingsViewProps {
   onResetLocalProgress: () => void;
   onOpenAssessments: (courseId?: string) => void;
   onOpenCompetitions: () => void;
+  onOpenCourse: (courseId: string) => void;
+  onDeleteNote: (noteId: string) => void;
 }
 
 const AVATAR_PRESETS: { id: AvatarPreset; label: string }[] = [
@@ -53,6 +63,19 @@ const AVATAR_PRESETS: { id: AvatarPreset; label: string }[] = [
   { id: 'obsidian-node', label: 'Obsidian Node' },
   { id: 'cipher-grid', label: 'Cipher Grid' },
   { id: 'kernel-hex', label: 'Kernel Hex' },
+];
+
+const TRACK_NAMES: CourseTrack[] = [
+  'Offensive & Network',
+  'Application Security',
+  'Defensive & Blue Team',
+  'Cryptography & IAM',
+  'Cloud & DevSecOps',
+  'Malware & Binary',
+  'Wireless & Air',
+  'IoT & Devices',
+  'Emerging Tech & AI',
+  'Systems & Memory',
 ];
 
 export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
@@ -72,12 +95,20 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   onResetLocalProgress,
   onOpenAssessments,
   onOpenCompetitions,
+  onOpenCourse,
+  onDeleteNote,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'profile' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'lms' | 'profile' | 'settings'>('overview');
   const [draft, setDraft] = useState<UserProfileData>(profile);
   const [saving, setSaving] = useState(false);
+  const [transcriptBusy, setTranscriptBusy] = useState(false);
+  const [noteQuery, setNoteQuery] = useState('');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    setDraft(profile);
+  }, [profile]);
 
   const earnedCertificates: EarnedCertificate[] = useMemo(
     () =>
@@ -99,6 +130,55 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
       ),
     [paths, courses, progress, draft.certificateName, draft.displayName]
   );
+
+  const trackMastery = useMemo(() => {
+    return TRACK_NAMES.map((track) => {
+      const trackCourses = courses.filter((c) => c.track === track);
+      const summaries = trackCourses.map((c) => computeCourseCompletion(c, progress));
+      const avgPercent =
+        summaries.length > 0
+          ? Math.round(summaries.reduce((acc, s) => acc + s.percentComplete, 0) / summaries.length)
+          : 0;
+      const certsEarned = summaries.filter((s) => s.certificateEarned).length;
+      const labsPassed = summaries.filter((s) => s.labCompleted).length;
+      return {
+        track,
+        courseCount: trackCourses.length,
+        avgPercent,
+        certsEarned,
+        labsPassed,
+        nextCourse: trackCourses.find((_, idx) => !summaries[idx]?.certificateEarned) || trackCourses[0],
+      };
+    });
+  }, [courses, progress]);
+
+  const recommendedCourse = useMemo(() => {
+    const goalTrack = draft.lmsGoals?.targetTrack || 'All';
+    const pool =
+      goalTrack === 'All' ? courses : courses.filter((c) => c.track === goalTrack);
+    return (
+      pool.find((c) => !computeCourseCompletion(c, progress).certificateEarned) ||
+      pool[0] ||
+      courses[0]
+    );
+  }, [courses, draft.lmsGoals?.targetTrack, progress]);
+
+  const filteredNotes = useMemo(() => {
+    const q = noteQuery.trim().toLowerCase();
+    return notes
+      .slice()
+      .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''))
+      .filter((n) => {
+        if (!q) return true;
+        const c = courses.find((cr) => cr.id === n.courseId);
+        return (
+          n.content.toLowerCase().includes(q) ||
+          n.courseId.toLowerCase().includes(q) ||
+          (c?.code.toLowerCase().includes(q) ?? false) ||
+          (c?.title.toLowerCase().includes(q) ?? false)
+        );
+      });
+  }, [courses, noteQuery, notes]);
 
   const totalLessons = useMemo(
     () =>
@@ -191,11 +271,12 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+        <div className="flex flex-wrap items-center gap-3 shrink-0 max-w-full">
+          <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
             {(
               [
-                { id: 'overview', label: 'Winning Progress & Certs' },
+                { id: 'overview', label: 'Progress & Certs' },
+                { id: 'lms', label: 'Learning Hub (LMS)' },
                 { id: 'profile', label: 'Profile & Account' },
                 { id: 'settings', label: 'Preferences' },
               ] as const
@@ -204,7 +285,7 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === item.id
                     ? 'bg-[#09090B] text-white'
                     : 'text-zinc-700 hover:text-[#09090B]'
@@ -309,20 +390,49 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   All earned credentials bind automatically to "{draft.certificateName || draft.displayName}".
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={transcriptBusy}
+                  onClick={async () => {
+                    setTranscriptBusy(true);
+                    try {
+                      await exportTranscriptToPdf({
+                        recipientName: draft.certificateName || draft.displayName,
+                        handle: draft.handle,
+                        title: draft.title,
+                        organization: draft.organization,
+                        earnedCertificates,
+                        earnedDiplomas,
+                        totalLessonsCompleted: progress.completedLessons.length,
+                        totalLessonsCount: totalLessons,
+                        totalLabsCompleted: progress.completedLabs.length,
+                        flagsCapturedCount: flagsCount,
+                        ctfSolvedCount: (progress.solvedChallenges || []).length,
+                        competitionPoints: progress.competitionPoints || 0,
+                      });
+                    } finally {
+                      setTranscriptBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-zinc-300 hover:border-[#09090B] text-[#09090B] rounded-lg"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#DC2626]" />
+                  <span>{transcriptBusy ? 'Generating...' : 'Transcript PDF'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={onOpenCompetitions}
                   className="px-3.5 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg"
                 >
-                  Enter Competitions
+                  Competitions
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenAssessments()}
                   className="px-3.5 py-2 text-xs font-semibold bg-[#09090B] hover:bg-[#DC2626] text-white rounded-lg"
                 >
-                  Open Credential Studio
+                  Credential Studio
                 </button>
               </div>
             </div>
@@ -348,13 +458,13 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                       <RedlineLogoMark className="w-10 h-10 shrink-0" />
                       <div className="space-y-1">
                         <p className="text-xs font-mono font-bold text-[#DC2626]">
-                          {cert.courseCode} · {cert.honors ? 'PASSED WITH HONORS' : 'PASSED'} · {cert.compositeMark}% ({cert.gradeBand})
+                          {cert.courseCode} · {cert.internationalTier.toUpperCase()} · {cert.compositeMark}% ({cert.gradeBand})
                         </p>
                         <p className="font-display text-sm font-bold text-[#09090B]">
                           {cert.courseTitle}
                         </p>
                         <p className="text-[11px] font-mono text-zinc-500">
-                          {cert.credentialId} · Issued {cert.issuedDate}
+                          {cert.credentialId} · {cert.cpeCredits} CPE · Issued {cert.issuedDate}
                         </p>
                       </div>
                     </div>
@@ -367,6 +477,275 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'lms' && (
+        <div className="space-y-8">
+          {/* Weekly Study Goal & Recommended Course */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-[#DC2626]" />
+                  <h2 className="font-display text-lg font-bold text-[#09090B]">
+                    Learning Management &amp; Weekly Cadence
+                  </h2>
+                </div>
+                <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                  {draft.lmsGoals?.weeklyGoalHours || 8} hrs/week Target
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="lms-target-track" className="block text-xs font-semibold text-[#09090B]">
+                    Active Career Focus Track
+                  </label>
+                  <select
+                    id="lms-target-track"
+                    value={draft.lmsGoals?.targetTrack || 'All'}
+                    onChange={(e) => {
+                      const next: UserProfileData = {
+                        ...draft,
+                        lmsGoals: {
+                          weeklyGoalHours: draft.lmsGoals?.weeklyGoalHours || 8,
+                          targetTrack: e.target.value as CourseTrack | 'All',
+                          linkedinHandle: draft.lmsGoals?.linkedinHandle || '',
+                          githubHandle: draft.lmsGoals?.githubHandle || '',
+                        },
+                      };
+                      setDraft(next);
+                      void onSaveProfile(next);
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-[#FAFAFA] border border-zinc-200 rounded-lg font-medium"
+                  >
+                    <option value="All">All 10 Security Disciplines</option>
+                    {TRACK_NAMES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="lms-weekly-hours" className="block text-xs font-semibold text-[#09090B]">
+                    Weekly Study Commitment (Hours)
+                  </label>
+                  <select
+                    id="lms-weekly-hours"
+                    value={draft.lmsGoals?.weeklyGoalHours || 8}
+                    onChange={(e) => {
+                      const next: UserProfileData = {
+                        ...draft,
+                        lmsGoals: {
+                          weeklyGoalHours: Number(e.target.value),
+                          targetTrack: draft.lmsGoals?.targetTrack || 'All',
+                          linkedinHandle: draft.lmsGoals?.linkedinHandle || '',
+                          githubHandle: draft.lmsGoals?.githubHandle || '',
+                        },
+                      };
+                      setDraft(next);
+                      void onSaveProfile(next);
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-[#FAFAFA] border border-zinc-200 rounded-lg font-medium tabular-nums"
+                  >
+                    {[4, 8, 12, 16, 20, 30].map((hrs) => (
+                      <option key={hrs} value={hrs}>
+                        {hrs} hours / week
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {recommendedCourse && (
+                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-mono font-bold text-[#DC2626]">
+                      NEXT RECOMMENDED MODULE · {recommendedCourse.code} · {recommendedCourse.track}
+                    </p>
+                    <p className="font-display text-sm font-bold text-[#09090B]">
+                      {recommendedCourse.title}
+                    </p>
+                    <p className="text-xs text-zinc-600 line-clamp-1">
+                      {recommendedCourse.subtitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCourse(recommendedCourse.id)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>Open Course</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+              <h2 className="font-display text-lg font-bold text-[#09090B] border-b border-zinc-200 pb-3">
+                Curriculum &amp; CPE Readiness
+              </h2>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[11px] font-mono text-zinc-500">EARNED CPE HOURS</p>
+                  <p className="font-display text-xl font-bold text-[#09090B] tabular-nums">
+                    {earnedCertificates.reduce((s, c) => s + c.cpeCredits, 0)} hrs
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[11px] font-mono text-zinc-500">SAVED STUDY NOTES</p>
+                  <p className="font-display text-xl font-bold text-[#DC2626] tabular-nums">
+                    {notes.length} Notes
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[11px] font-mono text-zinc-500">ACTIVE STREAK</p>
+                  <p className="font-display text-xl font-bold text-[#09090B] tabular-nums">
+                    {progress.streakDays || 1} Days
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-lg bg-[#FAFAFA] border border-zinc-200">
+                  <p className="text-[11px] font-mono text-zinc-500">TRACK DIPLOMAS</p>
+                  <p className="font-display text-xl font-bold text-emerald-700 tabular-nums">
+                    {earnedDiplomas.length} / {paths.length}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 10-Track Domain Mastery Matrix */}
+          <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 pb-3">
+              <h2 className="font-display text-lg font-bold text-[#09090B]">
+                10-Track Domain Mastery Matrix
+              </h2>
+              <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                {courses.length} Courses · {progress.completedLessons.length}/{totalLessons} Lessons
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {trackMastery.map((tm) => (
+                <div
+                  key={tm.track}
+                  className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-[#09090B]">{tm.track}</span>
+                    <span className="text-xs font-mono font-bold text-[#DC2626] tabular-nums">
+                      {tm.avgPercent}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-zinc-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#09090B] transition-all duration-300"
+                      style={{ width: `${tm.avgPercent}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-mono text-zinc-600">
+                    <span>
+                      {tm.courseCount} courses · {tm.labsPassed} labs · {tm.certsEarned} certs
+                    </span>
+                    {tm.nextCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCourse(tm.nextCourse!.id)}
+                        className="font-semibold text-[#09090B] hover:text-[#DC2626] underline"
+                      >
+                        Resume {tm.nextCourse.code}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Study Notes & Field Research Manager */}
+          <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 pb-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#09090B]">
+                  Study Notes &amp; Technical Playbook Repository ({notes.length})
+                </h2>
+                <p className="text-xs text-zinc-600">
+                  Search, jump back to lessons, or curate notes captured across courses.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <label htmlFor="lms-notes-search" className="sr-only">
+                  Search study notes
+                </label>
+                <input
+                  id="lms-notes-search"
+                  type="search"
+                  value={noteQuery}
+                  onChange={(e) => setNoteQuery(e.target.value)}
+                  placeholder="Filter notes by keyword or SEC code..."
+                  className="w-full pl-8 pr-3 py-2 text-xs bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                />
+              </div>
+            </div>
+
+            {filteredNotes.length === 0 ? (
+              <p className="text-xs text-zinc-500 p-6 text-center bg-[#FAFAFA] rounded-lg border border-zinc-200">
+                {notes.length === 0
+                  ? 'No study notes recorded yet. Save technical notes inside any course lesson and they will sync here.'
+                  : 'No saved notes match your search filter.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredNotes.map((note) => {
+                  const courseObj = courses.find((c) => c.id === note.courseId);
+                  return (
+                    <article
+                      key={note.id}
+                      className="p-4 rounded-xl border border-zinc-200 bg-[#FAFAFA] flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                          <span className="font-bold text-[#DC2626]">
+                            {courseObj ? `${courseObj.code} · ${courseObj.title}` : note.courseId}
+                          </span>
+                          <span className="text-zinc-500 shrink-0">
+                            {new Date(note.updatedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-700 whitespace-pre-wrap leading-relaxed">
+                          {note.content}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCourse(note.courseId)}
+                          className="font-semibold text-[#09090B] hover:text-[#DC2626] inline-flex items-center gap-1"
+                        >
+                          <span>Open in Course</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteNote(note.id)}
+                          aria-label="Delete study note"
+                          className="inline-flex items-center gap-1 text-zinc-500 hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -451,6 +830,56 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   value={draft.organization}
                   onChange={(e) => setDraft({ ...draft, organization: e.target.value })}
                   className="w-full px-3.5 py-2 text-sm bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="prof-github" className="block text-xs font-semibold text-[#09090B]">
+                  GitHub Handle
+                </label>
+                <input
+                  id="prof-github"
+                  type="text"
+                  maxLength={40}
+                  value={draft.lmsGoals?.githubHandle || ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      lmsGoals: {
+                        weeklyGoalHours: draft.lmsGoals?.weeklyGoalHours || 8,
+                        targetTrack: draft.lmsGoals?.targetTrack || 'All',
+                        linkedinHandle: draft.lmsGoals?.linkedinHandle || '',
+                        githubHandle: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="e.g., octocat"
+                  className="w-full px-3.5 py-2 text-sm font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="prof-linkedin" className="block text-xs font-semibold text-[#09090B]">
+                  LinkedIn Profile Slug
+                </label>
+                <input
+                  id="prof-linkedin"
+                  type="text"
+                  maxLength={60}
+                  value={draft.lmsGoals?.linkedinHandle || ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      lmsGoals: {
+                        weeklyGoalHours: draft.lmsGoals?.weeklyGoalHours || 8,
+                        targetTrack: draft.lmsGoals?.targetTrack || 'All',
+                        githubHandle: draft.lmsGoals?.githubHandle || '',
+                        linkedinHandle: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="e.g., in/security-engineer"
+                  className="w-full px-3.5 py-2 text-sm font-mono bg-[#FAFAFA] border border-zinc-200 rounded-lg focus:outline-none focus:border-[#09090B]"
                 />
               </div>
 

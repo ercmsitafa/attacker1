@@ -494,7 +494,7 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start lg:self-auto">
+        <div className="inline-flex max-w-full overflow-x-auto p-1 bg-zinc-100 border border-zinc-200 rounded-lg shrink-0 self-start lg:self-auto">
           {(
             [
               { id: 'challenges', label: `CTF Challenges (${SEASON_CHALLENGES.length})` },
@@ -506,7 +506,7 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 tab === item.id
                   ? item.id === 'blitz'
                     ? 'bg-[#DC2626] text-white'

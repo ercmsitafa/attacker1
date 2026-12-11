@@ -241,7 +241,7 @@ export async function saveUserProfile(
   try {
     const snap = await getDoc(ref);
     const createdAt = snap.exists() ? snap.data().createdAt : serverTimestamp();
-    const sanitized: UserProfileData = {
+    const firestorePayload = {
       uid,
       displayName: (profile.displayName.trim() || 'Security Practitioner').slice(0, 100),
       email: (profile.email || auth.currentUser?.email || '').slice(0, 254),
@@ -255,11 +255,14 @@ export async function saveUserProfile(
     };
 
     await setDoc(ref, {
-      ...sanitized,
+      ...firestorePayload,
       createdAt,
       updatedAt: serverTimestamp(),
     });
-    return sanitized;
+    return {
+      ...firestorePayload,
+      lmsGoals: profile.lmsGoals,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

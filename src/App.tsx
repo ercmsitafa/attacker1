@@ -25,6 +25,7 @@ import {
   upsertUserProfile,
 } from './firebase/client';
 import { buildEarnedCertificates } from './utils/certificateEngine';
+import { buildPathForView, parseLocationToRoute } from './utils/routing';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { WelcomePage } from './components/WelcomePage';
@@ -137,6 +138,14 @@ function readLocalProfile(): UserProfileData {
         ...DEFAULT_PREFERENCES,
         ...(parsed.preferences || {}),
       },
+      lmsGoals: parsed.lmsGoals
+        ? {
+            weeklyGoalHours: Number(parsed.lmsGoals.weeklyGoalHours || 8),
+            targetTrack: parsed.lmsGoals.targetTrack || 'All',
+            linkedinHandle: parsed.lmsGoals.linkedinHandle || '',
+            githubHandle: parsed.lmsGoals.githubHandle || '',
+          }
+        : { weeklyGoalHours: 8, targetTrack: 'All', linkedinHandle: '', githubHandle: '' },
     };
   } catch {
     return DEFAULT_PROFILE;
@@ -187,6 +196,10 @@ export default function App() {
     }
   });
 
+  const [initialRoute] = useState(() =>
+    parseLocationToRoute(window.location.pathname, window.location.search)
+  );
+
   const [companionPair, setCompanionPair] = useState<{ pairId: string; token: string } | null>(
     () =>
       urlBootParams.pair && urlBootParams.token
@@ -194,16 +207,19 @@ export default function App() {
         : null
   );
 
-  const [activeView, setActiveView] = useState<ActiveView>(() => {
-    if (urlBootParams.pair && urlBootParams.token) return 'pair';
-    if (urlBootParams.verify) return 'assessments';
-    if (urlBootParams.autostart) return 'catalog';
-    return 'welcome';
-  });
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(ALL_COURSES[0].id);
+  const [activeView, setActiveView] = useState<ActiveView>(() => initialRoute.view);
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(() =>
+    initialRoute.view === 'course' && initialRoute.courseId
+      ? getCourseById(initialRoute.courseId)?.id || ALL_COURSES[0].id
+      : ALL_COURSES[0].id
+  );
   const [selectedLabId, setSelectedLabId] = useState<LabType>('pcap-hunter');
   const [labsInitialSection, setLabsInitialSection] = useState<'sandboxes' | 'intel'>('sandboxes');
-  const [assessmentCourseId, setAssessmentCourseId] = useState<string>(ALL_COURSES[0].id);
+  const [assessmentCourseId, setAssessmentCourseId] = useState<string>(() =>
+    initialRoute.view === 'assessments' && initialRoute.courseId
+      ? getCourseById(initialRoute.courseId)?.id || ALL_COURSES[0].id
+      : ALL_COURSES[0].id
+  );
 
   const [rangeHostId, setRangeHostId] = useState<string>('corp-web-01');
   const [rangeInitialCmd, setRangeInitialCmd] = useState<string>('');
@@ -220,6 +236,33 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+
+  const navigateTo = useCallback((view: ActiveView, courseId?: string) => {
+    setActiveView(view);
+    if (view !== 'pair') {
+      const targetPath = buildPathForView(view, courseId);
+      if (window.location.pathname !== targetPath || (window.location.search && !urlBootParams.verify)) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
+    window.scrollTo(0, 0);
+  }, [urlBootParams.verify]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseLocationToRoute(window.location.pathname, window.location.search);
+      setActiveView(parsed.view);
+      if (parsed.view === 'course' && parsed.courseId) {
+        const matched = getCourseById(parsed.courseId);
+        if (matched) setSelectedCourseId(matched.id);
+      } else if (parsed.view === 'assessments' && parsed.courseId) {
+        const matched = getCourseById(parsed.courseId);
+        if (matched) setAssessmentCourseId(matched.id);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const earnedCertificates = useMemo(
     () =>
@@ -239,8 +282,19 @@ export default function App() {
       if (firebaseUser) {
         try {
           const syncedProfile = await upsertUserProfile(firebaseUser);
-          setProfile(syncedProfile);
-          localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(syncedProfile));
+          setProfile((prev) => {
+            const merged = {
+              ...syncedProfile,
+              lmsGoals: prev.lmsGoals || {
+                weeklyGoalHours: 8,
+                targetTrack: 'All',
+                linkedinHandle: '',
+                githubHandle: '',
+              },
+            };
+            localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(merged));
+            return merged;
+          });
           setCloudNotice(null);
 
           const [cloudProgress, cloudNotes] = await Promise.all([
@@ -491,28 +545,24 @@ export default function App() {
 
   const handleSelectCourse = (courseId: string) => {
     setSelectedCourseId(courseId);
-    setActiveView('course');
+    navigateTo('course', courseId);
     persistProgress({ ...progress, activeCourseId: courseId });
-    window.scrollTo(0, 0);
   };
 
   const handleLaunchLab = (labId: LabType) => {
     setSelectedLabId(labId);
     setLabsInitialSection('sandboxes');
-    setActiveView('labs');
-    window.scrollTo(0, 0);
+    navigateTo('labs');
   };
 
   const handleOpenLabsSection = (section: 'sandboxes' | 'intel' = 'sandboxes') => {
     setLabsInitialSection(section);
-    setActiveView('labs');
-    window.scrollTo(0, 0);
+    navigateTo('labs');
   };
 
   const handleLaunchExam = (courseId: string) => {
     setAssessmentCourseId(courseId);
-    setActiveView('assessments');
-    window.scrollTo(0, 0);
+    navigateTo('assessments');
   };
 
   const handleOpenRange = (
@@ -523,8 +573,7 @@ export default function App() {
     if (hostId) setRangeHostId(hostId);
     if (typeof initialCommand === 'string') setRangeInitialCmd(initialCommand);
     setRangeInitialMode(mode);
-    setActiveView('range');
-    window.scrollTo(0, 0);
+    navigateTo('range');
   };
 
   const handleSignIn = async () => {
@@ -574,8 +623,7 @@ export default function App() {
           onNavigate={(view) => {
             if (view === 'labs') setLabsInitialSection('sandboxes');
             if (view === 'range') setRangeInitialMode('remote');
-            setActiveView(view);
-            window.scrollTo(0, 0);
+            navigateTo(view, view === 'course' ? selectedCourseId : undefined);
           }}
           userEmail={user?.email || null}
           userHandle={profile.handle || null}
@@ -590,25 +638,13 @@ export default function App() {
               totalMatrixCount={totalMatrixCount}
               progress={progress}
               remoteFlagsCaptured={flagsDisplayCount}
-              onEnterCatalog={() => {
-                setActiveView('catalog');
-                window.scrollTo(0, 0);
-              }}
+              onEnterCatalog={() => navigateTo('catalog')}
               onSelectCourse={handleSelectCourse}
               onOpenRange={(mode) => handleOpenRange(undefined, undefined, mode || 'remote')}
               onOpenLabs={(section) => handleOpenLabsSection(section || 'sandboxes')}
-              onOpenPaths={() => {
-                setActiveView('paths');
-                window.scrollTo(0, 0);
-              }}
-              onOpenAssessments={() => {
-                setActiveView('assessments');
-                window.scrollTo(0, 0);
-              }}
-              onOpenCompetitions={() => {
-                setActiveView('competitions');
-                window.scrollTo(0, 0);
-              }}
+              onOpenPaths={() => navigateTo('paths')}
+              onOpenAssessments={() => navigateTo('assessments')}
+              onOpenCompetitions={() => navigateTo('competitions')}
             />
           )}
 
@@ -622,20 +658,11 @@ export default function App() {
               onSelectCourse={handleSelectCourse}
               onOpenLabs={() => handleOpenLabsSection('sandboxes')}
               onOpenRange={(hostId, cmd) => handleOpenRange(hostId, cmd, 'remote')}
-              onOpenWelcome={() => {
-                setActiveView('welcome');
-                window.scrollTo(0, 0);
-              }}
+              onOpenWelcome={() => navigateTo('welcome')}
               onOpenDeviceBridge={() => handleOpenRange(undefined, undefined, 'device-bridge')}
               onOpenThreatIntel={() => handleOpenLabsSection('intel')}
-              onOpenPaths={() => {
-                setActiveView('paths');
-                window.scrollTo(0, 0);
-              }}
-              onOpenCompetitions={() => {
-                setActiveView('competitions');
-                window.scrollTo(0, 0);
-              }}
+              onOpenPaths={() => navigateTo('paths')}
+              onOpenCompetitions={() => navigateTo('competitions')}
               onToggleMatrixModule={handleToggleMatrixModule}
             />
           )}
@@ -645,7 +672,7 @@ export default function App() {
               course={activeCourse}
               progress={progress}
               notes={notes}
-              onBackToCatalog={() => setActiveView('catalog')}
+              onBackToCatalog={() => navigateTo('catalog')}
               onToggleLessonComplete={handleToggleLessonComplete}
               onSaveNote={handleSaveNote}
               onDeleteNote={handleDeleteNote}
@@ -706,6 +733,9 @@ export default function App() {
                 user?.email ||
                 null
               }
+              learnerHandle={profile.handle}
+              learnerTitle={profile.title}
+              learnerOrganization={profile.organization}
               onRecordExamScore={handleRecordExamScore}
               onOpenCourse={handleSelectCourse}
               onOpenLab={handleLaunchLab}
@@ -721,15 +751,9 @@ export default function App() {
               remoteFlagsCount={flagsDisplayCount}
               userSignedIn={Boolean(user)}
               onSolveChallenge={handleSolveCompetitionChallenge}
-              onOpenAssessments={() => {
-                setActiveView('assessments');
-                window.scrollTo(0, 0);
-              }}
+              onOpenAssessments={() => navigateTo('assessments')}
               onOpenRange={() => handleOpenRange(undefined, undefined, 'remote')}
-              onOpenProfile={() => {
-                setActiveView('profile');
-                window.scrollTo(0, 0);
-              }}
+              onOpenProfile={() => navigateTo('profile')}
             />
           )}
 
@@ -751,72 +775,44 @@ export default function App() {
               onResetLocalProgress={handleResetLocalProgress}
               onOpenAssessments={(cid) => {
                 if (cid) setAssessmentCourseId(cid);
-                setActiveView('assessments');
-                window.scrollTo(0, 0);
+                navigateTo('assessments');
               }}
-              onOpenCompetitions={() => {
-                setActiveView('competitions');
-                window.scrollTo(0, 0);
-              }}
+              onOpenCompetitions={() => navigateTo('competitions')}
+              onOpenCourse={handleSelectCourse}
+              onDeleteNote={handleDeleteNote}
             />
           )}
         </main>
 
         <footer className="border-t border-zinc-200 bg-white mt-12">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-            <p className="font-medium text-zinc-700">
+            <p className="font-medium text-zinc-700 text-center sm:text-left">
               Redline Academy · Comprehensive Cybersecurity Engineering Curriculum
             </p>
-            <div className="flex flex-wrap items-center gap-5">
-              <button
-                type="button"
-                onClick={() => setActiveView('catalog')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Catalog
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('range')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Remote Range
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('labs')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Labs
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('paths')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Skill Paths
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('competitions')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Competitions
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('assessments')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Assessments
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('profile')}
-                className="hover:text-[#09090B] transition-colors"
-              >
-                Profile &amp; Settings
-              </button>
+            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-5">
+              {(
+                [
+                  { view: 'catalog', label: 'Catalog' },
+                  { view: 'range', label: 'Remote Range' },
+                  { view: 'labs', label: 'Labs' },
+                  { view: 'paths', label: 'Skill Paths' },
+                  { view: 'competitions', label: 'Competitions' },
+                  { view: 'assessments', label: 'Assessments' },
+                  { view: 'profile', label: 'Profile & LMS' },
+                ] as const
+              ).map((link) => (
+                <a
+                  key={link.view}
+                  href={buildPathForView(link.view)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateTo(link.view);
+                  }}
+                  className="hover:text-[#09090B] transition-colors whitespace-nowrap"
+                >
+                  {link.label}
+                </a>
+              ))}
             </div>
           </div>
         </footer>
