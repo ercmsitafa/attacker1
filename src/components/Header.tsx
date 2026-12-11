@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   Compass,
+  Crosshair,
   Home,
   Menu,
   Shield,
@@ -27,15 +28,16 @@ interface HeaderProps {
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: LucideIcon }[] = [
   { id: 'catalog', label: 'Catalog', icon: BookOpen },
+  { id: 'attack-defense', label: 'Attack & Defense', icon: Crosshair },
   { id: 'range', label: 'Remote Range', icon: Terminal },
-  { id: 'labs', label: 'Interactive Labs', icon: Shield },
-  { id: 'competitions', label: 'Competitions', icon: Trophy },
+  { id: 'labs', label: 'Security Labs', icon: Shield },
   { id: 'assessments', label: 'Assessments', icon: Award },
 ];
 
 const MOBILE_DRAWER_ITEMS: { id: ActiveView; label: string; icon: LucideIcon }[] = [
   { id: 'welcome', label: 'Home Overview', icon: Home },
   ...NAV_ITEMS,
+  { id: 'competitions', label: 'Competitions', icon: Trophy },
   { id: 'paths', label: 'Skill Paths', icon: Compass },
 ];
 
@@ -143,6 +145,21 @@ export const Header: React.FC<HeaderProps> = ({
           </a>
 
           <a
+            href={buildPathForView('attack-defense')}
+            aria-label="Attack & Defense Studio"
+            title="Attack & Defense"
+            aria-current={activeView === 'attack-defense' ? 'page' : undefined}
+            onClick={(e) => handleNavClick(e, 'attack-defense')}
+            className={`lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+              activeView === 'attack-defense'
+                ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
+            }`}
+          >
+            <Crosshair className="w-4 h-4" />
+          </a>
+
+          <a
             href={buildPathForView('range')}
             aria-label="Remote Practice Range"
             title="Remote Range"
@@ -160,31 +177,16 @@ export const Header: React.FC<HeaderProps> = ({
           <a
             href={buildPathForView('labs')}
             aria-label="Interactive Security Labs"
-            title="Interactive Labs"
+            title="Security Labs"
             aria-current={activeView === 'labs' ? 'page' : undefined}
             onClick={(e) => handleNavClick(e, 'labs')}
-            className={`hidden sm:inline-flex lg:hidden items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
+            className={`hidden md:inline-flex lg:hidden items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
               activeView === 'labs'
                 ? 'bg-[#09090B] border-[#09090B] text-white'
                 : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
             }`}
           >
             <Shield className="w-4 h-4" />
-          </a>
-
-          <a
-            href={buildPathForView('competitions')}
-            aria-label="Competitions"
-            title="Competitions"
-            aria-current={activeView === 'competitions' ? 'page' : undefined}
-            onClick={(e) => handleNavClick(e, 'competitions')}
-            className={`hidden md:inline-flex lg:hidden items-center justify-center w-10 h-10 rounded-lg border transition-colors ${
-              activeView === 'competitions'
-                ? 'bg-[#09090B] border-[#09090B] text-white'
-                : 'border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-[#09090B]'
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
           </a>
 
           {/* Compact Mobile Icon-only Account/Profile Button (< sm) */}

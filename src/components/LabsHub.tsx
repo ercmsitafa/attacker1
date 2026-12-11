@@ -14,6 +14,7 @@ interface LabsHubProps {
   onMarkLabPassed: (labId: LabType) => void;
   onOpenCourse: (courseId: string) => void;
   onOpenRange?: () => void;
+  onOpenAttackDefense?: () => void;
 }
 
 interface UniqueLabItem {
@@ -31,6 +32,7 @@ export const LabsHub: React.FC<LabsHubProps> = ({
   onMarkLabPassed,
   onOpenCourse,
   onOpenRange,
+  onOpenAttackDefense,
 }) => {
   const [hubFocus, setHubFocus] = useState<'sandboxes' | 'intel'>(initialSection || 'sandboxes');
   const uniqueLabs = useMemo<UniqueLabItem[]>(() => {
@@ -241,6 +243,15 @@ export const LabsHub: React.FC<LabsHubProps> = ({
               Global CVE &amp; Rule Engine
             </button>
           </div>
+          {onOpenAttackDefense && (
+            <button
+              type="button"
+              onClick={onOpenAttackDefense}
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap"
+            >
+              Attack &amp; Defense Studio
+            </button>
+          )}
           {onOpenRange && (
             <button
               type="button"

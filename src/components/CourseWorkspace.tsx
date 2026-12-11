@@ -34,6 +34,7 @@ interface CourseWorkspaceProps {
     initialCmd?: string,
     mode?: 'remote' | 'compiler' | 'device-bridge'
   ) => void;
+  onOpenAttackDefense?: () => void;
 }
 
 function resolveCourseRangeTarget(course: Course): {
@@ -108,6 +109,7 @@ export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
   onLaunchLab,
   onLaunchExam,
   onLaunchRange,
+  onOpenAttackDefense,
 }) => {
   const rangeTarget = useMemo(() => resolveCourseRangeTarget(course), [course]);
   const flatLessons = useMemo(
@@ -439,6 +441,15 @@ export const CourseWorkspace: React.FC<CourseWorkspaceProps> = ({
                       {activeArtifact.title} ({activeArtifact.language})
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onOpenAttackDefense && (
+                        <button
+                          type="button"
+                          onClick={onOpenAttackDefense}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-zinc-200 hover:text-white bg-zinc-800 border border-zinc-700 rounded transition-colors"
+                        >
+                          <span>Attack &amp; Defense Studio</span>
+                        </button>
+                      )}
                       {onLaunchRange && (
                         <>
                           <button

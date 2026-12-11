@@ -8,6 +8,7 @@ export interface ParsedAppRoute {
 const VALID_STATIC_VIEWS: Record<string, ActiveView> = {
   '/': 'welcome',
   '/catalog': 'catalog',
+  '/attack-defense': 'attack-defense',
   '/range': 'range',
   '/labs': 'labs',
   '/paths': 'paths',
@@ -58,6 +59,8 @@ export function buildPathForView(view: ActiveView, courseId?: string): string {
       return '/catalog';
     case 'course':
       return courseId ? `/course/${encodeURIComponent(courseId)}` : '/catalog';
+    case 'attack-defense':
+      return '/attack-defense';
     case 'range':
       return '/range';
     case 'labs':

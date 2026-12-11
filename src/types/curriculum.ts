@@ -223,6 +223,7 @@ export type ActiveView =
   | 'welcome'
   | 'catalog'
   | 'course'
+  | 'attack-defense'
   | 'range'
   | 'labs'
   | 'paths'

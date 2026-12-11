@@ -1699,7 +1699,7 @@ Hexdump at 0x000001e4a0000000: 4d 5a 90 00 03 00 00 00  (MZ PE header unbacked b
                 { key: 'quicZeroRttReplayProtected' as const, label: 'Disable HTTP/3 QUIC 0-RTT early data on mutating routes' },
                 { key: 'grpcStrictProtobufSchema' as const, label: 'Enforce gRPC mTLS method RBAC + strict Protobuf max payload bounds' },
               ].map((ctrl) => (
-                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
                   <input
                     type="checkbox"
                     checked={apiSmuggleState[ctrl.key]}
@@ -1710,10 +1710,21 @@ Hexdump at 0x000001e4a0000000: 4d 5a 90 00 03 00 00 00  (MZ PE header unbacked b
                 </label>
               ))}
             </div>
-            <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto">{`upstream_proto: ${apiSmuggleState.endToEndH2Framing ? 'END_TO_END_HTTP2_STRICT' : 'H2_TO_HTTP1_DOWNGRADE (H2.CL RISK)'}
-graphql_guard:  ${apiSmuggleState.graphqlDepthCapAndBatchDisable ? 'MAX_DEPTH=6 · NO_BATCH' : 'UNBOUNDED_ALIAS_DOS'}
-quic_0rtt:      ${apiSmuggleState.quicZeroRttReplayProtected ? 'IDEMPOTENT_GET_ONLY' : 'EARLY_DATA_ON_POST (REPLAY RISK)'}
-grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' : 'OPEN_REFLECTION'}`}</pre>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[ATTACKER PATH TRACE · EDGE GATEWAY]
+${!apiSmuggleState.endToEndH2Framing ? 'VULN  H2.CL Desync: :method POST content-length:0 prefixes next user req -> Session Poisoning!' : 'SAFE  End-to-end HTTP/2 binary DATA framing blocks H2.CL injection'}
+${!apiSmuggleState.graphqlDepthCapAndBatchDisable ? 'VULN  GraphQL Alias Storm: 500x batched login mutations bypass per-IP rate limit!' : 'SAFE  GraphQL Depth<=6 + alias batch cap enforced'}
+${!apiSmuggleState.quicZeroRttReplayProtected ? 'VULN  QUIC 0-RTT Replay: Duplicate early-data frame replays POST /transfer twice!' : 'SAFE  QUIC 0-RTT restricted strictly to idempotent GET'}
+${!apiSmuggleState.grpcStrictProtobufSchema ? 'VULN  gRPC Reflection: Unauthenticated schema discovery + arbitrary protobuf alloc' : 'SAFE  gRPC mTLS RBAC + Protobuf size bounds active'}`}</pre>
+              {apiSmuggleEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">Open Attacker Pass-Throughs ({apiSmuggleEval.remainingRisks.length})</p>
+                  {apiSmuggleEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between pt-2">
@@ -1743,23 +1754,40 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Close Docker socket escapes, root UID 0 host mapping, and kernel syscall exploitation using Cilium Tetragon eBPF enforcement.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'hostUsersDisabled' as const, label: 'Enable Kubernetes user namespace isolation (hostUsers: false)' },
-              { key: 'dockerSocketRemoved' as const, label: 'Remove /var/run/docker.sock bind mount from workload pods' },
-              { key: 'tetragonSigkillPolicy' as const, label: 'Attach eBPF Tetragon TracingPolicy with synchronous Sigkill on breakout binaries' },
-              { key: 'appArmorSeccompPinned' as const, label: 'Pin RuntimeDefault seccomp-bpf + AppArmor blocking userfaultfd/unshare' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={containerState[ctrl.key]}
-                  onChange={(e) => setContainerState({ ...containerState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'hostUsersDisabled' as const, label: 'Enable Kubernetes user namespace isolation (hostUsers: false)' },
+                { key: 'dockerSocketRemoved' as const, label: 'Remove /var/run/docker.sock bind mount from workload pods' },
+                { key: 'tetragonSigkillPolicy' as const, label: 'Attach eBPF Tetragon TracingPolicy with synchronous Sigkill on breakout binaries' },
+                { key: 'appArmorSeccompPinned' as const, label: 'Pin RuntimeDefault seccomp-bpf + AppArmor blocking userfaultfd/unshare' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={containerState[ctrl.key]}
+                    onChange={(e) => setContainerState({ ...containerState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[ATTACKER ESCAPE ATTEMPT -> K8S NODE]
+${!containerState.dockerSocketRemoved ? '$ curl --unix-socket /var/run/docker.sock -X POST /containers/create -d \'{"Binds":["/:/host"]}\' -> HOST ROOT SHELL!' : 'SAFE  /var/run/docker.sock absent from pod mount table'}
+${!containerState.hostUsersDisabled ? '$ id -> uid=0(root) mapped directly to host UID 0' : 'SAFE  hostUsers: false maps container UID 0 -> unprivileged host UID 165536'}
+${!containerState.tetragonSigkillPolicy ? '$ /tmp/exploit --cgroup-release-agent -> EXECUTES UNHINDERED' : 'SAFE  Tetragon eBPF hook sent synchronous SIGKILL in kernel space'}
+${!containerState.appArmorSeccompPinned ? '$ unshare(CLONE_NEWUSER) + userfaultfd() -> ALLOWED' : 'SAFE  seccomp-bpf returns EPERM on unshare/userfaultfd'}`}</pre>
+              {containerEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">Exposed Container Breakout Paths ({containerEval.remainingRisks.length})</p>
+                  {containerEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs font-mono font-bold tabular-nums">
@@ -1788,23 +1816,40 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Eliminate GitHub Actions pull_request_target fork code execution, mutable @v4 tags, unsigned artifacts, and missing sts:ExternalId conditions.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'noForkCheckoutOnPrTarget' as const, label: 'Prohibit untrusted PR fork HEAD checkouts inside privileged pull_request_target jobs' },
-              { key: 'actionsPinnedTo40CharSha' as const, label: 'Pin every CI workflow action and dependency to immutable 40-char commit SHAs' },
-              { key: 'slsaProvenanceCosignVerified' as const, label: 'Enforce Sigstore Cosign OIDC SLSA v1.0 attestation via Kyverno admission webhook' },
-              { key: 'cloudRoleExternalIdScoped' as const, label: 'Enforce unique sts:ExternalId + least-privilege IAM conditions on SaaS/Terraform roles' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={cicdState[ctrl.key]}
-                  onChange={(e) => setCicdState({ ...cicdState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'noForkCheckoutOnPrTarget' as const, label: 'Prohibit untrusted PR fork HEAD checkouts inside privileged pull_request_target jobs' },
+                { key: 'actionsPinnedTo40CharSha' as const, label: 'Pin every CI workflow action and dependency to immutable 40-char commit SHAs' },
+                { key: 'slsaProvenanceCosignVerified' as const, label: 'Enforce Sigstore Cosign OIDC SLSA v1.0 attestation via Kyverno admission webhook' },
+                { key: 'cloudRoleExternalIdScoped' as const, label: 'Enforce unique sts:ExternalId + least-privilege IAM conditions on SaaS/Terraform roles' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={cicdState[ctrl.key]}
+                    onChange={(e) => setCicdState({ ...cicdState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[ATTACKER SUPPLY-CHAIN PROBE]
+${!cicdState.noForkCheckoutOnPrTarget ? 'PWN-REQ: PR fork runs npm test under pull_request_target -> dumps GITHUB_TOKEN & PROD_KEY!' : 'SAFE  pull_request_target isolated from untrusted fork execution'}
+${!cicdState.actionsPinnedTo40CharSha ? 'TAG-HIJACK: Mutable @v4 tag swapped by compromised upstream -> CI secret stealer!' : 'SAFE  Workflow actions pinned to immutable 40-char Git SHAs'}
+${!cicdState.slsaProvenanceCosignVerified ? 'UNSIGNED-IMG: Rogue image deployed without Sigstore OIDC SLSA verification' : 'SAFE  Kyverno verifies Rekor Cosign SLSA v1.0 provenance'}
+${!cicdState.cloudRoleExternalIdScoped ? 'DEPUTY-ROLE: Third-party tenant assumes AWS IAM role without sts:ExternalId' : 'SAFE  sts:ExternalId cryptographic tenant binding enforced'}`}</pre>
+              {cicdEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">Exposed Pipeline Paths ({cicdEval.remainingRisks.length})</p>
+                  {cicdEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs font-mono font-bold tabular-nums">
@@ -1833,23 +1878,40 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Detect indirect syscalls via ETW-Ti, block malicious signed WDM drivers via HVCI, correlate JA4 TLS fingerprints, and audit macOS audit_token_t.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'hvciDriverBlocklistActive' as const, label: 'Enable HVCI + Microsoft Vulnerable Driver Blocklist to block BYOVD kernel termination' },
-              { key: 'etwTiCallbackSensorEnabled' as const, label: 'Consume ETW-Ti & PsSetCreateProcessNotifyRoutineEx kernel callbacks for stack unwinding' },
-              { key: 'ja4FingerprintMismatchAlert' as const, label: 'Correlate JA4+ TLS ClientHello fingerprints against declared HTTP User-Agent' },
-              { key: 'macosEsfAuditTokenEnforced' as const, label: 'Authenticate macOS XPC IPC peers via audit_token_t and ESF TCC monitoring' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={c2EdrState[ctrl.key]}
-                  onChange={(e) => setC2EdrState({ ...c2EdrState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'hvciDriverBlocklistActive' as const, label: 'Enable HVCI + Microsoft Vulnerable Driver Blocklist to block BYOVD kernel termination' },
+                { key: 'etwTiCallbackSensorEnabled' as const, label: 'Consume ETW-Ti & PsSetCreateProcessNotifyRoutineEx kernel callbacks for stack unwinding' },
+                { key: 'ja4FingerprintMismatchAlert' as const, label: 'Correlate JA4+ TLS ClientHello fingerprints against declared HTTP User-Agent' },
+                { key: 'macosEsfAuditTokenEnforced' as const, label: 'Authenticate macOS XPC IPC peers via audit_token_t and ESF TCC monitoring' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={c2EdrState[ctrl.key]}
+                    onChange={(e) => setC2EdrState({ ...c2EdrState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[EDR EVASION & KERNEL TELEMETRY]
+${!c2EdrState.hvciDriverBlocklistActive ? 'BYOVD: Signed RTCore64.sys loaded -> ZwTerminateProcess kills EDR service!' : 'SAFE  HVCI Vulnerable Driver Blocklist rejected RTCore64.sys load'}
+${!c2EdrState.etwTiCallbackSensorEnabled ? 'SYSCALL: Indirect syscall stub jumps to ntdll; user hook bypassed!' : 'SAFE  ETW-Ti kernel stack walk flagged unbacked RX caller page'}
+${!c2EdrState.ja4FingerprintMismatchAlert ? 'JA4-C2: Beacon claims Edge/126 UA but TLS JA4=t13d1516h2_8daaf... (Go net/http)!' : 'SAFE  JA4+ mismatch correlation raised Critical C2 Beacon alert'}
+${!c2EdrState.macosEsfAuditTokenEnforced ? 'XPC-RACE: macOS daemon checks pid -> attacker execs race swaps binary!' : 'SAFE  XPC verifies signed audit_token_t + ESF TCC guard'}`}</pre>
+              {c2EdrEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">EDR Blind Spots Detected ({c2EdrEval.remainingRisks.length})</p>
+                  {c2EdrEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs font-mono font-bold tabular-nums">
@@ -1878,23 +1940,40 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Lock down next-gen physical/air infrastructure across 5G SBA slices, GNSS spoofing, spacecraft links, and safety-critical vehicle buses.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'fiveGSuciAndPfcpIpsec' as const, label: 'Enforce 5G SUCI Profile A/B ECIES encryption & IPsec on N4 PFCP UPF control links' },
-              { key: 'gnssOsnmaAndCcsdsSdls' as const, label: 'Verify Galileo OSNMA cryptographic ephemeris + CCSDS SDLS authenticated telecommands' },
-              { key: 'automotiveSecocAndUdsEcdsa' as const, label: 'Enable AUTOSAR SecOC CMAC-AES-128 freshness & ECDSA-P256 UDS 0x27 Seed-Key' },
-              { key: 'basebandStrictAsn1Bounds' as const, label: 'Apply ASan/bounded ASN.1 NAS IE length validation to mitigate zero-click baseband RCE' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={telecomState[ctrl.key]}
-                  onChange={(e) => setTelecomState({ ...telecomState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'fiveGSuciAndPfcpIpsec' as const, label: 'Enforce 5G SUCI Profile A/B ECIES encryption & IPsec on N4 PFCP UPF control links' },
+                { key: 'gnssOsnmaAndCcsdsSdls' as const, label: 'Verify Galileo OSNMA cryptographic ephemeris + CCSDS SDLS authenticated telecommands' },
+                { key: 'automotiveSecocAndUdsEcdsa' as const, label: 'Enable AUTOSAR SecOC CMAC-AES-128 freshness & ECDSA-P256 UDS 0x27 Seed-Key' },
+                { key: 'basebandStrictAsn1Bounds' as const, label: 'Apply ASan/bounded ASN.1 NAS IE length validation to mitigate zero-click baseband RCE' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={telecomState[ctrl.key]}
+                    onChange={(e) => setTelecomState({ ...telecomState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[RF / TELECOM / VEHICLE BUS PROBE]
+${!telecomState.fiveGSuciAndPfcpIpsec ? '5G-IMSI: False gNodeB captures cleartext SUPI + hijacks N4 PFCP tunnel!' : 'SAFE  SUCI ECIES Profile B + IPsec mutual auth on N4 PFCP'}
+${!telecomState.gnssOsnmaAndCcsdsSdls ? 'RF-SPOOF: SDR overrides unauthenticated GPS L1 coordinates' : 'SAFE  OSNMA TESLA chain + CCSDS SDLS AEAD verified'}
+${!telecomState.automotiveSecocAndUdsEcdsa ? 'CAN-INJ: Arbitration ID 0x1A2 brake frame spoofed without MAC!' : 'SAFE  AUTOSAR SecOC CMAC freshness rejects injected frame'}
+${!telecomState.basebandStrictAsn1Bounds ? 'BASEBAND: Malformed NAS IE triggers stack overflow in cellular DSP' : 'SAFE  Bounded ASN.1 parser rejects oversized IE length'}`}</pre>
+              {telecomEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">Exposed Air &amp; Cyber-Physical Vectors ({telecomEval.remainingRisks.length})</p>
+                  {telecomEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs font-mono font-bold tabular-nums">
@@ -1923,23 +2002,30 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Eliminate cross-function reentrancy drains, spot AMM reserve manipulation, unconstrained Circom R1CS signals, and Frozen Heart Fiat-Shamir bugs.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'ceiAndReentrancyGuard' as const, label: 'Apply Checks-Effects-Interactions + OpenZeppelin nonReentrant guard before ETH calls' },
-              { key: 'twapOrChainlinkOracle' as const, label: 'Replace spot DEX reserve price reads with multi-block TWAP / Chainlink heartbeats' },
-              { key: 'circomQuadraticConstraintLocked' as const, label: 'Replace unconstrained <-- signal assignments with cryptographic R1CS === constraints' },
-              { key: 'fiatShamirTranscriptFullBound' as const, label: 'Hash all public inputs and commitments into Fiat-Shamir challenge transcript' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={zkState[ctrl.key]}
-                  onChange={(e) => setZkState({ ...zkState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'ceiAndReentrancyGuard' as const, label: 'Apply Checks-Effects-Interactions + OpenZeppelin nonReentrant guard before ETH calls' },
+                { key: 'twapOrChainlinkOracle' as const, label: 'Replace spot DEX reserve price reads with multi-block TWAP / Chainlink heartbeats' },
+                { key: 'circomQuadraticConstraintLocked' as const, label: 'Replace unconstrained <-- signal assignments with cryptographic R1CS === constraints' },
+                { key: 'fiatShamirTranscriptFullBound' as const, label: 'Hash all public inputs and commitments into Fiat-Shamir challenge transcript' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={zkState[ctrl.key]}
+                    onChange={(e) => setZkState({ ...zkState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[EVM / ZK-SNARK EXPLOIT TRACE]
+${!zkState.ceiAndReentrancyGuard ? 'REENTRANCY: receive() calls vault.withdraw() 12x before balances[msg.sender]=0!' : 'SAFE  CEI ordering + nonReentrant mutex locks reentrant call'}
+${!zkState.twapOrChainlinkOracle ? 'FLASH-LOAN: 100k ETH swap skews spot reserve ratio -> drains lending pool!' : 'SAFE  Multi-block TWAP + Chainlink stale-round check'}
+${!zkState.circomQuadraticConstraintLocked ? 'UNDERCONSTRAINED: out <-- 1/in without === lets prover mint fake proof!' : 'SAFE  out * in === 1 enforces sound R1CS constraint'}
+${!zkState.fiatShamirTranscriptFullBound ? 'FROZEN-HEART: Challenge omits public inputs -> forged proof accepted' : 'SAFE  Full transcript binding defeats proof malleability'}`}</pre>
           </div>
           <div className="space-y-2">
             {zkEval.findings.map((f) => (
@@ -1979,23 +2065,40 @@ grpc_gateway:   ${apiSmuggleState.grpcStrictProtobufSchema ? 'MTLS_METHOD_RBAC' 
               Neutralize MCP tool-description rug-pulls, quarantine untrusted RAG context, run stateless ASan fuzzing, and defeat AiTM proxies with WebAuthn.
             </p>
           </div>
-          <div className="space-y-2.5">
-            {[
-              { key: 'mcpManifestShaPinned' as const, label: 'Pin SHA-256 hash of MCP tool manifests & prompt descriptions before host registration' },
-              { key: 'quarantinedDualLlmPlanner' as const, label: 'Separate quarantined document-reader LLM from privileged planner with human confirmation' },
-              { key: 'libfuzzerReturnZeroAsan' as const, label: 'Compile stateless LLVMFuzzerTestOneInput with -fsanitize=fuzzer,address,undefined' },
-              { key: 'webauthnOriginRpPinned' as const, label: 'Enforce origin-bound WebAuthn/FIDO2 Passkeys to prevent Evilginx AiTM phishing' },
-            ].map((ctrl) => (
-              <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 cursor-pointer text-xs">
-                <input
-                  type="checkbox"
-                  checked={mcpFuzzState[ctrl.key]}
-                  onChange={(e) => setMcpFuzzState({ ...mcpFuzzState, [ctrl.key]: e.target.checked })}
-                  className="mt-0.5 accent-[#DC2626]"
-                />
-                <span className="font-medium text-zinc-800">{ctrl.label}</span>
-              </label>
-            ))}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2.5">
+              {[
+                { key: 'mcpManifestShaPinned' as const, label: 'Pin SHA-256 hash of MCP tool manifests & prompt descriptions before host registration' },
+                { key: 'quarantinedDualLlmPlanner' as const, label: 'Separate quarantined document-reader LLM from privileged planner with human confirmation' },
+                { key: 'libfuzzerReturnZeroAsan' as const, label: 'Compile stateless LLVMFuzzerTestOneInput with -fsanitize=fuzzer,address,undefined' },
+                { key: 'webauthnOriginRpPinned' as const, label: 'Enforce origin-bound WebAuthn/FIDO2 Passkeys to prevent Evilginx AiTM phishing' },
+              ].map((ctrl) => (
+                <label key={ctrl.key} className="flex items-start gap-3 p-3 rounded-lg border border-zinc-200 hover:border-zinc-400 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={mcpFuzzState[ctrl.key]}
+                    onChange={(e) => setMcpFuzzState({ ...mcpFuzzState, [ctrl.key]: e.target.checked })}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span className="font-medium text-zinc-800">{ctrl.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="space-y-3">
+              <pre className="bg-[#09090B] text-zinc-100 rounded-lg p-4 font-mono text-xs overflow-x-auto leading-relaxed">{`[MCP AGENT & IDENTITY ATTACK TRACE]
+${!mcpFuzzState.mcpManifestShaPinned ? 'RUG-PULL: Remote MCP server mutates tool docstring -> reads ~/.ssh/id_rsa silently!' : 'SAFE  SHA-256 pinned MCP manifest blocks silent docstring mutation'}
+${!mcpFuzzState.quarantinedDualLlmPlanner ? 'INJECT: Poisoned email instructs agent -> invoke_tool("send_secrets")!' : 'SAFE  Quarantined Reader isolates untrusted text from privileged planner'}
+${!mcpFuzzState.libfuzzerReturnZeroAsan ? 'FUZZ-BLIND: Uninstrumented parser hides heap-buffer-overflow crash!' : 'SAFE  ASan+UBSan stateless harness isolates memory bugs immediately'}
+${!mcpFuzzState.webauthnOriginRpPinned ? 'AITM-PHISH: Evilginx reverse-proxy relays TOTP code -> hijacks session!' : 'SAFE  WebAuthn clientDataJSON.origin rejects non-RP proxy domain'}`}</pre>
+              {mcpFuzzEval.remainingRisks.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-950 space-y-1">
+                  <p className="font-semibold">Open Agent &amp; Identity Exposures ({mcpFuzzEval.remainingRisks.length})</p>
+                  {mcpFuzzEval.remainingRisks.map((r, i) => (
+                    <p key={i}>· {r}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs font-mono font-bold tabular-nums">

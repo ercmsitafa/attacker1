@@ -9,6 +9,9 @@ test('parseLocationToRoute resolves SPA paths and query parameters accurately', 
     view: 'course',
     courseId: 'net-101-tcpip-recon',
   });
+  assert.deepEqual(parseLocationToRoute('/attack-defense', ''), {
+    view: 'attack-defense',
+  });
   assert.deepEqual(parseLocationToRoute('/range', ''), { view: 'range' });
   assert.deepEqual(parseLocationToRoute('/labs', ''), { view: 'labs' });
   assert.deepEqual(parseLocationToRoute('/paths', ''), { view: 'paths' });
@@ -46,6 +49,7 @@ test('buildPathForView emits canonical SPA paths', () => {
   assert.equal(buildPathForView('welcome'), '/');
   assert.equal(buildPathForView('catalog'), '/catalog');
   assert.equal(buildPathForView('course', 'net-101'), '/course/net-101');
+  assert.equal(buildPathForView('attack-defense'), '/attack-defense');
   assert.equal(buildPathForView('range'), '/range');
   assert.equal(buildPathForView('profile'), '/profile');
 });

@@ -38,6 +38,7 @@ import { RemoteTerminalStudio } from './components/RemoteTerminalStudio';
 import { CompanionDeviceMode } from './components/CompanionDeviceMode';
 import { CompetitionsView } from './components/CompetitionsView';
 import { ProfileSettingsView } from './components/ProfileSettingsView';
+import { AttackDefenseStudio } from './components/AttackDefenseStudio';
 
 const STORAGE_PROGRESS_KEY = 'redline_academy_progress_v1';
 const STORAGE_NOTES_KEY = 'redline_academy_notes_v1';
@@ -509,6 +510,20 @@ export default function App() {
     [authReady, profile, syncLeaderboardScore, user]
   );
 
+  const handleCaptureAttackLabFlag = useCallback(
+    (flag: string, points = 100) => {
+      if (!flag) return;
+      const existingFlags = progress.capturedFlags || [];
+      if (existingFlags.includes(flag)) return;
+      persistProgress({
+        ...progress,
+        capturedFlags: [...existingFlags, flag].slice(-50),
+        competitionPoints: (progress.competitionPoints || 0) + points,
+      });
+    },
+    [persistProgress, progress]
+  );
+
   const handleResetLocalProgress = () => {
     localStorage.removeItem(STORAGE_PROGRESS_KEY);
     localStorage.removeItem(STORAGE_NOTES_KEY);
@@ -800,6 +815,7 @@ export default function App() {
               onOpenPaths={() => navigateTo('paths')}
               onOpenAssessments={() => navigateTo('assessments')}
               onOpenCompetitions={() => navigateTo('competitions')}
+              onOpenAttackDefense={() => navigateTo('attack-defense')}
             />
           )}
 
@@ -818,6 +834,7 @@ export default function App() {
               onOpenThreatIntel={() => handleOpenLabsSection('intel')}
               onOpenPaths={() => navigateTo('paths')}
               onOpenCompetitions={() => navigateTo('competitions')}
+              onOpenAttackDefense={() => navigateTo('attack-defense')}
               onToggleMatrixModule={handleToggleMatrixModule}
             />
           )}
@@ -834,6 +851,16 @@ export default function App() {
               onLaunchLab={handleLaunchLab}
               onLaunchExam={handleLaunchExam}
               onLaunchRange={(hostId, cmd, mode) => handleOpenRange(hostId, cmd, mode || 'remote')}
+              onOpenAttackDefense={() => navigateTo('attack-defense')}
+            />
+          )}
+
+          {activeView === 'attack-defense' && (
+            <AttackDefenseStudio
+              capturedFlags={progress.capturedFlags || []}
+              onCaptureFlag={handleCaptureAttackLabFlag}
+              onOpenRange={(hostId, cmd) => handleOpenRange(hostId, cmd, 'remote')}
+              onOpenLab={handleLaunchLab}
             />
           )}
 
@@ -864,6 +891,7 @@ export default function App() {
               onMarkLabPassed={handleMarkLabPassed}
               onOpenCourse={handleSelectCourse}
               onOpenRange={() => handleOpenRange()}
+              onOpenAttackDefense={() => navigateTo('attack-defense')}
             />
           )}
 
@@ -959,6 +987,7 @@ export default function App() {
               {(
                 [
                   { view: 'catalog', label: 'Catalog' },
+                  { view: 'attack-defense', label: 'Attack & Defense' },
                   { view: 'range', label: 'Remote Range' },
                   { view: 'labs', label: 'Labs' },
                   { view: 'paths', label: 'Skill Paths' },

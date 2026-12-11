@@ -27,6 +27,7 @@ interface CourseCatalogProps {
   onOpenThreatIntel: () => void;
   onOpenPaths?: () => void;
   onOpenCompetitions?: () => void;
+  onOpenAttackDefense?: () => void;
   onToggleMatrixModule: (moduleId: string) => void;
 }
 
@@ -82,6 +83,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   onOpenThreatIntel,
   onOpenPaths,
   onOpenCompetitions,
+  onOpenAttackDefense,
   onToggleMatrixModule,
 }) => {
   const [selectedTrack, setSelectedTrack] = useState<CourseTrack | 'All'>('All');
@@ -235,6 +237,18 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                       className="inline-flex items-center gap-1 text-zinc-700 hover:text-[#DC2626] transition-colors"
                     >
                       <span>Online Competitions</span>
+                    </button>
+                  </>
+                )}
+                {onOpenAttackDefense && (
+                  <>
+                    <span className="text-zinc-300" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenAttackDefense}
+                      className="inline-flex items-center gap-1 text-[#DC2626] hover:text-[#09090B] transition-colors"
+                    >
+                      <span>Attack &amp; Defense Studio</span>
                     </button>
                   </>
                 )}

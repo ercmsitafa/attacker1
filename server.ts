@@ -18,6 +18,11 @@ import {
   isRestrictedIpAddress,
   validateInspectHostInput,
 } from './src/utils/deviceDiagnostics.ts';
+import {
+  AttackLabVectorId,
+  DefenseTier,
+  executeAttackDefenseSimulation,
+} from './src/utils/attackDefenseEngine.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -841,6 +846,41 @@ async function startServer() {
       hardened: passedCount === findings.length,
       findings,
     });
+  });
+
+  // =========================================================================
+  // ISOLATED FULL-STACK ATTACK & DEFENSE SIMULATOR ENDPOINT
+  // =========================================================================
+  app.post('/api/attack-lab/execute', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const allowedVectors: AttackLabVectorId[] = [
+      'sqli',
+      'ssrf',
+      'path-traversal',
+      'ssti',
+      'xss',
+      'jwt',
+      'http-smuggling',
+      'mcp-prompt',
+    ];
+    const allowedTiers: DefenseTier[] = ['vulnerable', 'naive-filter', 'hardened'];
+    const vectorId = allowedVectors.includes(body.vectorId as AttackLabVectorId)
+      ? (body.vectorId as AttackLabVectorId)
+      : 'sqli';
+    const defenseTier = allowedTiers.includes(body.defenseTier as DefenseTier)
+      ? (body.defenseTier as DefenseTier)
+      : 'vulnerable';
+    const payload = typeof body.payload === 'string' ? body.payload.slice(0, 2000) : '';
+    const secondaryInput =
+      typeof body.secondaryInput === 'string' ? body.secondaryInput.slice(0, 256) : '';
+
+    const result = executeAttackDefenseSimulation({
+      vectorId,
+      defenseTier,
+      payload,
+      secondaryInput,
+    });
+    res.json(result);
   });
 
   // Live Multi-Session Season Leaderboard Sync (backs Firestore when external project rules await owner deployment)

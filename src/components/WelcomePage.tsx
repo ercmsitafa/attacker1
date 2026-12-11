@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Award,
   Cpu,
+  Crosshair,
   Globe,
   Play,
   Radar,
@@ -29,6 +30,7 @@ interface WelcomePageProps {
   onOpenPaths: () => void;
   onOpenAssessments: () => void;
   onOpenCompetitions?: () => void;
+  onOpenAttackDefense?: () => void;
 }
 
 const HOME_RANGE_PRESETS: {
@@ -118,6 +120,7 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
   onOpenPaths,
   onOpenAssessments,
   onOpenCompetitions,
+  onOpenAttackDefense,
 }) => {
   const [heroImgError, setHeroImgError] = useState(false);
   const [hwImgError, setHwImgError] = useState(false);
@@ -207,14 +210,25 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenRange('device-bridge')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
-              >
-                <Smartphone className="w-4 h-4 shrink-0" />
-                <span>Connect Phone or Computer</span>
-              </button>
+              {onOpenAttackDefense ? (
+                <button
+                  type="button"
+                  onClick={onOpenAttackDefense}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
+                >
+                  <Crosshair className="w-4 h-4 shrink-0" />
+                  <span>Attack &amp; Defense Studio</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenRange('device-bridge')}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-xs sm:text-sm font-semibold text-white bg-[#DC2626] rounded-lg hover:bg-[#B91C1C] transition-colors duration-150 whitespace-nowrap shrink-0"
+                >
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>Connect Phone or Computer</span>
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 pt-1 text-xs font-semibold text-zinc-700">
@@ -225,6 +239,14 @@ export const WelcomePage: React.FC<WelcomePageProps> = ({
               >
                 <Terminal className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                 <span>Open C++20 Remote Hosts</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenRange('device-bridge')}
+                className="inline-flex items-center gap-1.5 min-h-[32px] hover:text-[#DC2626] transition-colors whitespace-nowrap"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
+                <span>Connect Phone / Hardware</span>
               </button>
               <button
                 type="button"
