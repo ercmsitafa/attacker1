@@ -608,3 +608,148 @@ export async function renderCertificatePngWithQr(cert: EarnedCertificate): Promi
     return renderCertificateToPngDataUrl(cert);
   }
 }
+
+export async function exportDiplomaToPdf(
+  diploma: {
+    path: SkillPath;
+    credentialId: string;
+    signature: string;
+    avgScore: number;
+  },
+  recipientName: string
+): Promise<void> {
+  const cleanName = recipientName.trim() || 'Security Practitioner';
+  const issuedDate = new Date().toISOString().slice(0, 10);
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'pt',
+    format: 'a4',
+  });
+
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, w, h, 'F');
+
+  doc.setDrawColor(9, 9, 11);
+  doc.setLineWidth(6);
+  doc.rect(24, 24, w - 48, h - 48);
+
+  doc.setFillColor(9, 9, 11);
+  doc.rect(36, 36, w - 72, 12, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(36, 48, w - 72, 4, 'F');
+
+  // Redline Crest Emblem
+  doc.setFillColor(9, 9, 11);
+  doc.roundedRect(64, 70, 48, 52, 6, 6, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(72, 110, 32, 5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text('R', 81, 100);
+
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.text('REDLINE ACADEMY · SPECIALIZATION DIPLOMA', 128, 92);
+
+  doc.setTextColor(220, 38, 38);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(10.5);
+  doc.text(`ROLE DESIGNATION: ${diploma.path.role.toUpperCase()}`, 128, 112);
+
+  // Top-right PASSED seal
+  doc.setFillColor(9, 9, 11);
+  doc.rect(w - 252, 70, 188, 50, 'F');
+  doc.setFillColor(220, 38, 38);
+  doc.rect(w - 252, 70, 188, 6, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('TRACK DIPLOMA: PASSED', w - 240, 92);
+  doc.setTextColor(212, 212, 216);
+  doc.setFontSize(8.5);
+  doc.text(`AVG MARK: ${diploma.avgScore}% · ${issuedDate}`, w - 240, 108);
+
+  doc.setDrawColor(228, 228, 231);
+  doc.line(64, 138, w - 64, 138);
+
+  doc.setTextColor(82, 82, 91);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('THIS SPECIALIZATION TRACK DIPLOMA IS AWARDED TO', 64, 174);
+
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(34);
+  doc.text(cleanName, 64, 218, { maxWidth: w - 128 });
+
+  doc.setTextColor(82, 82, 91);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(11);
+  doc.text(
+    `FOR COMPLETING ALL ${diploma.path.courseIds.length} REQUIRED COURSES, PRACTICAL CYBER-RANGE LABS, AND BOARD EXAMS IN THE TRACK:`,
+    64,
+    252,
+    { maxWidth: w - 140 }
+  );
+
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text(diploma.path.title, 64, 294, { maxWidth: w - 140 });
+
+  doc.setTextColor(82, 82, 91);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(10);
+  doc.text(
+    `COURSES MASTERED: ${diploma.path.courseIds.length}/${diploma.path.courseIds.length}  ·  AVERAGE EXAM SCORE: ${diploma.avgScore}%  ·  STATUS: PASSED`,
+    64,
+    330
+  );
+
+  doc.setFillColor(250, 250, 250);
+  doc.setDrawColor(228, 228, 231);
+  doc.rect(64, 368, w - 280, 62, 'FD');
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`DIPLOMA SERIAL    : ${diploma.credentialId}`, 78, 390);
+  doc.setTextColor(220, 38, 38);
+  doc.text(`DIGITAL SIGNATURE : ${diploma.signature}`, 78, 408);
+  doc.setTextColor(22, 101, 52);
+  doc.text(`ISSUED DATE       : ${issuedDate}`, 78, 423);
+
+  doc.setDrawColor(161, 161, 170);
+  doc.line(64, 514, 250, 514);
+  doc.line(290, 514, 480, 514);
+  doc.setTextColor(9, 9, 11);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text('Dr. M. Vance — Director of Offensive Research', 64, 528);
+  doc.text('E. Sato — Chief Systems Architect', 290, 528);
+
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'https://redline.academy';
+    const verifyUrl = `${base.replace(/\/+$/, '')}/?verify=${encodeURIComponent(diploma.credentialId)}&sig=${encodeURIComponent(diploma.signature)}`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      width: 220,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+    });
+    doc.setDrawColor(9, 9, 11);
+    doc.rect(w - 196, 368, 132, 160);
+    doc.addImage(qrDataUrl, 'PNG', w - 186, 378, 112, 112);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.5);
+    doc.text('SCAN QR TO VERIFY', w - 178, 510);
+  } catch {
+    // Ignore headless QR error
+  }
+
+  doc.save(`${diploma.credentialId}-DIPLOMA.pdf`);
+}
+

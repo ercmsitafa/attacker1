@@ -414,7 +414,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
                   Pair Real Phone or Computer
                 </h2>
                 <p className="text-xs text-zinc-600 mt-1">
-                  Create an authenticated bridge token to inspect real hardware cores, GPU renderer, battery, LAN WebRTC IPs, motion sensors, or OS sockets.
+                  Create an authenticated bridge token to run authorized read-only hardware telemetry (CPU cores, GPU renderer, battery, WebRTC LAN interfaces, sensors, and WebCrypto benchmark). Remote OS shells are disabled by design for safety.
                 </p>
               </div>
               <QrCode className="w-5 h-5 text-[#DC2626] shrink-0" />
@@ -582,6 +582,7 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
                           { action: 'ping-latency', label: 'Measure RTT Latency' },
                           { action: 'sensor-snapshot', label: 'Snapshot Sensors / Battery' },
                           { action: 'crypto-benchmark', label: 'Run WebCrypto SHA-256 Bench' },
+                          { action: 'port-summary', label: 'Interface & Spec Summary' },
                           { action: 'identify-flash', label: 'Identify Screen Pulse' },
                         ] as const
                       ).map((cmd) => (
@@ -842,6 +843,15 @@ export const DeviceBridgeStudio: React.FC<DeviceBridgeStudioProps> = ({
                     <p>{f.detail}</p>
                   </div>
                 ))}
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#FAFAFA] border border-zinc-200 text-xs space-y-1.5">
+                <p className="font-mono font-bold text-[#09090B]">
+                  DEFENSIVE HARDENING INTERPRETATION ({inspectResult.hostname})
+                </p>
+                <p className="text-zinc-700 leading-relaxed">
+                  Priority remediations for external perimeter posture: enforce TLS 1.3 with AEAD ciphers (AES-GCM / ChaCha20-Poly1305), enable <code className="font-mono bg-white px-1 border border-zinc-200 rounded">Strict-Transport-Security</code> (HSTS preload), deploy strict <code className="font-mono bg-white px-1 border border-zinc-200 rounded">Content-Security-Policy</code> against XSS injection, and publish DMARC (<code className="font-mono bg-white px-1 border border-zinc-200 rounded">p=reject</code>) + SPF DNS records against domain spoofing.
+                </p>
               </div>
             </div>
           )}

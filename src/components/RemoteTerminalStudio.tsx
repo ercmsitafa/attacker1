@@ -118,6 +118,31 @@ int main() {
   return 0;
 }`,
   },
+  {
+    label: 'Constant-Time Auth Digest Compare',
+    stdin: '',
+    code: `#include <iostream>
+#include <string_view>
+#include <cstdint>
+
+bool constant_time_equal(std::string_view a, std::string_view b) {
+  if (a.size() != b.size()) return false;
+  volatile uint8_t diff = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+  }
+  return diff == 0;
+}
+
+int main() {
+  std::string_view expected = "RLA_HMAC_9F3C2B10";
+  std::string_view supplied = "RLA_HMAC_9F3C2B10";
+  std::cout << "Constant-Time MAC Check: "
+            << (constant_time_equal(expected, supplied) ? "MATCH (Timing-Safe)" : "REJECTED")
+            << "\\n";
+  return 0;
+}`,
+  },
 ];
 
 const RUST_PRESETS: { label: string; code: string }[] = [
@@ -160,6 +185,103 @@ fn main() {
   },
 ];
 
+const GO_PRESETS: { label: string; code: string }[] = [
+  {
+    label: 'Hardened TLS 1.3 Gateway (Go)',
+    code: `package main
+
+import (
+  "crypto/rand"
+  "crypto/tls"
+  "fmt"
+  "net/http"
+  "time"
+)
+
+func main() {
+  cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+  srv := &http.Server{
+    Addr:              ":8443",
+    TLSConfig:         cfg,
+    ReadHeaderTimeout: 5 * time.Second,
+  }
+  fmt.Println("Hardened Go TLS 1.3 gateway configured with ReadHeaderTimeout")
+  _ = srv
+  _ = rand.Reader
+}`,
+  },
+  {
+    label: 'Vulnerable exec / TLS SkipVerify / SQLi',
+    code: `package main
+
+import (
+  "crypto/tls"
+  "fmt"
+  "math/rand"
+  "net/http"
+  "os/exec"
+)
+
+func main() {
+  _ = &tls.Config{InsecureSkipVerify: true}
+  _ = exec.Command("sh", "-c", "nslookup internal.corp")
+  _ = db.Query(fmt.Sprintf("SELECT * FROM tokens WHERE user='%s'", "admin"))
+  _ = rand.Int()
+  http.ListenAndServe(":8080", nil)
+  fmt.Println("Started unhardened microservice")
+}`,
+  },
+];
+
+interface HostPracticeGuide {
+  attackFocus: string;
+  defenseFocus: string;
+  fastChainCommands: string[];
+}
+
+const HOST_GUIDES: Record<string, HostPracticeGuide> = {
+  'corp-web-01': {
+    attackFocus: 'Enumerate exposed HTTP/JWT services, audit defaced landing routes, and locate leaked backup credentials inside the web root.',
+    defenseFocus: 'Pin strict RS256/EdDSA JWT algorithms, replace raw SQL string formatting with bound parameters, and enforce SRI + immutable web roots.',
+    fastChainCommands: ['cat README.txt', 'ls -la', 'defacement-audit', 'redteam-chain'],
+  },
+  'edge-iot-gw': {
+    attackFocus: 'Discover unauthenticated MQTT broker topics, weak UART debug shells, and unsigned OTA firmware manifests.',
+    defenseFocus: 'Mandate mTLS client certificates for MQTT topics, disable factory UART boot consoles, and enforce Ed25519 signed firmware updates.',
+    fastChainCommands: ['cat README.txt', 'ls -la', 'ss -tulpn', 'pqc-check'],
+  },
+  'k8s-worker-03': {
+    attackFocus: 'Inspect overly permissive RBAC ClusterRoles, writable hostPath mounts, and exposed kubelet read-only endpoints.',
+    defenseFocus: 'Enforce Pod Security Standards (Restricted), drop ALL Linux capabilities, and migrate secrets to short-lived OIDC workloads.',
+    fastChainCommands: ['cat README.txt', 'ls -la', 'ss -tulpn', 'audit-mcp'],
+  },
+  'soc-siem-node': {
+    attackFocus: 'Correlate brute-force SSH logs, outbound DNS tunneling anomalies, and staged XOR payloads.',
+    defenseFocus: 'Deploy Sigma detection pipelines, sinkhole suspicious egress domains, and verify log forwarder integrity hashes.',
+    fastChainCommands: ['cat README.txt', 'ls -la', 'edr-telemetry', 'objdump -d /opt/malware/beacon.bin'],
+  },
+  'ad-dc-01': {
+    attackFocus: 'Enumerate Kerberoastable service principal names (SPNs), AS-REP roastable accounts, and shortest BloodHound ACL paths to Domain Admins.',
+    defenseFocus: 'Enforce Managed Service Accounts (gMSA) with 24+ char random keys, disable RC4 Kerberos downgrade, and restrict Tier-0 ACL delegation.',
+    fastChainCommands: ['cat README.txt', 'kerberoast', 'bloodhound', 'redteam-chain'],
+  },
+  'llm-rag-api': {
+    attackFocus: 'Audit MCP server tool schemas for indirect prompt injection, overly broad SSRF URL fetchers, and unredacted vector store tenants.',
+    defenseFocus: 'Enforce JSON-schema tool allowlists, strip untrusted metadata before context assembly, and enforce tenant namespace ACLs.',
+    fastChainCommands: ['cat README.txt', 'audit-mcp', 'defacement-audit', 'pqc-check'],
+  },
+  'fin-vault-02': {
+    attackFocus: 'Identify legacy RSA-1024 / TLS 1.2 key exchanges vulnerable to Harvest-Now Decrypt-Later and check envelope encryption key rotation.',
+    defenseFocus: 'Upgrade to hybrid X25519+ML-KEM-768 post-quantum KEM TLS profiles and enforce KMS dual-control policies.',
+    fastChainCommands: ['cat README.txt', 'pqc-check', 'ss -tulpn', 'nmap 10.10.24.0/24'],
+  },
+  'edr-win-07': {
+    attackFocus: 'Inspect EDR kernel telemetry, parent-child process lineage (winword.exe -> powershell.exe), and suspended hollow process threads.',
+    defenseFocus: 'Enable Attack Surface Reduction (ASR) rules, ETW-TI kernel sensors, and automated host network containment.',
+    fastChainCommands: ['cat README.txt', 'edr-telemetry', 'objdump -d /opt/malware/beacon.bin', 'redteam-chain'],
+  },
+};
+
 export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
   initialHostId,
   initialCommand,
@@ -192,8 +314,11 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
     },
   ]);
 
-  // C++ / Rust Systems Compiler Workbench state
-  const [langTab, setLangTab] = useState<'cpp' | 'rust'>('cpp');
+  // C++ / Rust / Go Systems Compiler Workbench state
+  const [langTab, setLangTab] = useState<'cpp' | 'rust' | 'go'>('cpp');
+  const [lastExecMs, setLastExecMs] = useState<number | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+
   const [cppCode, setCppCode] = useState(CPP_PRESETS[0].code);
   const [cppStdin, setCppStdin] = useState(CPP_PRESETS[0].stdin);
   const [cppResult, setCppResult] = useState<{
@@ -214,6 +339,16 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
     borrowSummary: string;
   } | null>(null);
   const [rustBusy, setRustBusy] = useState(false);
+
+  const [goCode, setGoCode] = useState(GO_PRESETS[0].code);
+  const [goResult, setGoResult] = useState<{
+    compiledClean: boolean;
+    safetyScore: number;
+    findings: { severity: 'HIGH' | 'MEDIUM' | 'INFO'; rule: string; message: string; line: number }[];
+    simulatedOutput: string;
+    concurrencySummary: string;
+  } | null>(null);
+  const [goBusy, setGoBusy] = useState(false);
 
   const termScrollRef = useRef<HTMLDivElement | null>(null);
   const sessionId = getSessionId();
@@ -293,6 +428,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
     ]);
 
     setExecBusy(true);
+    const t0 = performance.now();
     try {
       const res = await fetch('/api/range/exec', {
         method: 'POST',
@@ -303,6 +439,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
           command: trimmed,
         }),
       });
+      setLastExecMs(Number((performance.now() - t0).toFixed(1)));
       const data = (await res.json()) as {
         hostId: string;
         cwd: string;
@@ -353,6 +490,93 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
       ]);
     } finally {
       setExecBusy(false);
+    }
+  };
+
+  const runBatchPipeline = async (commands: string[]) => {
+    if (!commands.length) return;
+    setBatchBusy(true);
+    setLines((prev) => [
+      ...prev,
+      {
+        id: `batch-start-${Date.now()}`,
+        type: 'system',
+        text: `[FAST C++20 PIPELINE] Executing ${commands.length} commands on ${activeHostId}...`,
+      },
+    ]);
+    try {
+      const res = await fetch('/api/range/batch-exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          hostId: activeHostId,
+          commands,
+        }),
+      });
+      const data = (await res.json()) as {
+        hostId: string;
+        cwd: string;
+        capturedFlags?: string[];
+        totalDurationMs?: number;
+        steps?: { command: string; stdout: string; stderr: string; durationMs: number; cwd: string }[];
+        error?: string;
+      };
+      if (!res.ok || data.error) {
+        setLines((prev) => [
+          ...prev,
+          { id: `be-${Date.now()}`, type: 'stderr', text: data.error || 'Batch pipeline failed' },
+        ]);
+      } else {
+        if (typeof data.totalDurationMs === 'number') {
+          setLastExecMs(data.totalDurationMs);
+        }
+        const newLines: TerminalLine[] = [];
+        for (const step of data.steps || []) {
+          newLines.push({
+            id: `bp-${Date.now()}-${Math.random()}`,
+            type: 'prompt',
+            text: `${activeHost?.user || 'operator'}@${activeHostId}:${step.cwd}$ ${step.command}   [${step.durationMs} ms]`,
+          });
+          if (step.stdout) {
+            newLines.push({
+              id: `bo-${Date.now()}-${Math.random()}`,
+              type: 'stdout',
+              text: step.stdout.trimEnd(),
+            });
+          }
+          if (step.stderr) {
+            newLines.push({
+              id: `bs-${Date.now()}-${Math.random()}`,
+              type: 'stderr',
+              text: step.stderr.trimEnd(),
+            });
+          }
+        }
+        setLines((prev) => [...prev, ...newLines]);
+        setHosts((prev) =>
+          prev.map((h) =>
+            h.id === (data.hostId || activeHostId)
+              ? {
+                  ...h,
+                  cwd: data.cwd || h.cwd,
+                  capturedFlags: data.capturedFlags || h.capturedFlags,
+                }
+              : h
+          )
+        );
+      }
+    } catch (err) {
+      setLines((prev) => [
+        ...prev,
+        {
+          id: `bnet-${Date.now()}`,
+          type: 'stderr',
+          text: err instanceof Error ? err.message : 'Batch execution error.',
+        },
+      ]);
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -410,6 +634,21 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
     }
   };
 
+  const handleAuditGo = async () => {
+    setGoBusy(true);
+    try {
+      const res = await fetch('/api/sandbox/analyze-go', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: goCode }),
+      });
+      const data = await res.json();
+      setGoResult(data);
+    } finally {
+      setGoBusy(false);
+    }
+  };
+
   const allCapturedFlags = hosts.flatMap((h) => h.capturedFlags);
   const totalFlagsCaptured = allCapturedFlags.length;
   const totalFlagsAvailable = hosts.reduce((acc, h) => acc + h.totalFlags, 0);
@@ -433,10 +672,10 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
             NATIVE C++20 CYBER RANGE &amp; SYSTEMS WORKBENCH
           </p>
           <h1 className="font-display text-3xl font-bold text-[#09090B] tracking-tight">
-            Remote Practice Computers &amp; C++ / Rust Execution
+            Remote Practice Computers &amp; C++20 / Rust / Go Workbench
           </h1>
           <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
-            Connect to isolated remote practice hosts powered by our native C++20 virtual kernel engine, capture mission flags, and compile C++20 or audit Rust memory safety live.
+            Execute fast recon and defense drills on 8 isolated C++20 cyber-range targets, compile C++20 natively via g++, and audit Rust &amp; Go systems security live.
           </p>
         </div>
 
@@ -463,7 +702,7 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
             }`}
           >
             <Cpu className="w-3.5 h-3.5" />
-            <span>C++20 &amp; Rust Compiler Lab</span>
+            <span>C++20 · Rust · Go Lab</span>
           </button>
           <button
             type="button"
@@ -558,12 +797,24 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                     ? `${activeHost.user}@${activeHost.hostname} (${activeHost.ip}) · ${activeHost.osBanner}`
                     : `Connected to ${activeHostId}`}
                 </p>
-                <p className="text-[11px] font-mono text-zinc-400">
+                <p className="text-[11px] font-mono text-zinc-400 tabular-nums">
                   CWD: {activeHost?.cwd || '/'} · Range Progress: {totalFlagsCaptured} /{' '}
                   {totalFlagsAvailable || 24} Flags Captured
+                  {lastExecMs !== null ? ` · C++20 Exec: ${lastExecMs} ms` : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {HOST_GUIDES[activeHostId] && (
+                  <button
+                    type="button"
+                    disabled={batchBusy || execBusy}
+                    onClick={() => void runBatchPipeline(HOST_GUIDES[activeHostId].fastChainCommands)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>{batchBusy ? 'Running Pipeline...' : 'Run Fast C++20 Recon Chain'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void runCommand('hint')}
@@ -695,13 +946,34 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 ))}
               </div>
             )}
+            {/* Guided Attack-vs-Defense Practice Brief for Active Host */}
+            {HOST_GUIDES[activeHostId] && (
+              <div className="px-5 py-4 bg-[#FAFAFA] border-t border-zinc-200 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="space-y-1">
+                  <p className="font-mono font-bold text-[#DC2626]">
+                    CONTAINED OFFENSIVE AUDIT OBJECTIVE ({activeHostId})
+                  </p>
+                  <p className="text-zinc-700 leading-relaxed">
+                    {HOST_GUIDES[activeHostId].attackFocus}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="font-mono font-bold text-emerald-700">
+                    DEFENSIVE HARDENING REMEDIATION
+                  </p>
+                  <p className="text-zinc-700 leading-relaxed">
+                    {HOST_GUIDES[activeHostId].defenseFocus}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        /* NATIVE C++20 COMPILER & RUST MEMORY-SAFETY WORKBENCH */
+        /* NATIVE C++20 COMPILER, RUST & GO SYSTEMS SECURITY WORKBENCH */
         <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
           <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
+            <div className="inline-flex flex-wrap p-1 bg-zinc-100 border border-zinc-200 rounded-lg">
               <button
                 type="button"
                 onClick={() => setLangTab('cpp')}
@@ -722,7 +994,18 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                     : 'text-zinc-700 hover:text-[#09090B]'
                 }`}
               >
-                Rust Ownership &amp; Bounds Auditor
+                Rust Memory-Safety Auditor
+              </button>
+              <button
+                type="button"
+                onClick={() => setLangTab('go')}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  langTab === 'go'
+                    ? 'bg-[#09090B] text-white'
+                    : 'text-zinc-700 hover:text-[#09090B]'
+                }`}
+              >
+                Go Concurrency &amp; TLS Auditor
               </button>
             </div>
 
@@ -742,13 +1025,27 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                       {p.label}
                     </button>
                   ))
-                : RUST_PRESETS.map((p) => (
+                : langTab === 'rust'
+                ? RUST_PRESETS.map((p) => (
                     <button
                       key={p.label}
                       type="button"
                       onClick={() => {
                         setRustCode(p.code);
                         setRustResult(null);
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      {p.label}
+                    </button>
+                  ))
+                : GO_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setGoCode(p.code);
+                        setGoResult(null);
                       }}
                       className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200 text-[#09090B] rounded-lg transition-colors whitespace-nowrap"
                     >
@@ -836,13 +1133,13 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                     </>
                   ) : (
                     <p className="text-zinc-400">
-                      Click "Compile & Run C++20" to compile with g++ -std=c++20 -O2 inside a restricted sandbox and inspect binary stdout.
+                      Click "Compile &amp; Run C++20" to compile with g++ -std=c++20 -O2 inside a restricted sandbox and inspect binary stdout.
                     </p>
                   )}
                 </div>
               </div>
             </div>
-          ) : (
+          ) : langTab === 'rust' ? (
             <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-3">
                 <label htmlFor="rust-editor" className="block text-xs font-semibold text-[#09090B]">
@@ -922,6 +1219,90 @@ export const RemoteTerminalStudio: React.FC<RemoteTerminalStudioProps> = ({
                 ) : (
                   <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs text-zinc-600 min-h-[300px]">
                     Click "Run Rust Safety Audit" to check Rust code for unsafe blocks, raw pointer FFI issues, panic paths, and slice safety, or toggle presets above.
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <label htmlFor="go-editor" className="block text-xs font-semibold text-[#09090B]">
+                  Go Package Source (TLS 1.3, Command Injection, SQLi &amp; Slowloris Timeout Auditor)
+                </label>
+                <textarea
+                  id="go-editor"
+                  rows={14}
+                  value={goCode}
+                  onChange={(e) => setGoCode(e.target.value)}
+                  className="w-full p-3.5 text-xs font-mono bg-[#09090B] text-zinc-100 rounded-lg border border-zinc-800 focus:outline-none"
+                />
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-zinc-500">
+                    Audits shell exec.Command injection, InsecureSkipVerify, SQL concat, math/rand, and HTTP timeouts.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={goBusy}
+                    onClick={() => void handleAuditGo()}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#DC2626] rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{goBusy ? 'Auditing Go...' : 'Run Go Security Audit'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <span className="block text-xs font-semibold text-[#09090B]">
+                  Go Concurrency &amp; Cryptography Audit Report
+                </span>
+                {goResult ? (
+                  <div className="space-y-3">
+                    <div
+                      className={`p-4 rounded-lg border text-xs flex items-center justify-between ${
+                        goResult.compiledClean
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                          : 'bg-red-50 border-red-200 text-red-950'
+                      }`}
+                    >
+                      <span className="font-semibold">{goResult.concurrencySummary}</span>
+                      <span className="font-mono font-bold tabular-nums shrink-0">
+                        Safety: {goResult.safetyScore}/100
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 max-h-[160px] overflow-y-auto">
+                      {goResult.findings.map((f, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-lg border border-zinc-200 bg-[#FAFAFA] text-xs space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between font-mono text-[11px]">
+                            <span
+                              className={
+                                f.severity === 'HIGH'
+                                  ? 'text-[#DC2626] font-bold'
+                                  : f.severity === 'MEDIUM'
+                                  ? 'text-amber-700 font-bold'
+                                  : 'text-emerald-700 font-bold'
+                              }
+                            >
+                              {f.severity} · {f.rule}
+                            </span>
+                            <span className="text-zinc-500">Line {f.line}</span>
+                          </div>
+                          <p className="text-zinc-700">{f.message}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <pre className="p-3.5 rounded-lg bg-[#09090B] text-zinc-100 font-mono text-xs whitespace-pre-wrap">
+                      {goResult.simulatedOutput}
+                    </pre>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-lg bg-[#FAFAFA] border border-zinc-200 text-xs text-zinc-600 min-h-[300px]">
+                    Click "Run Go Security Audit" to inspect Go service code for TLS verification gaps, shell/SQL injection sinks, CSPRNG usage, and Slowloris HTTP server timeouts.
                   </div>
                 )}
               </div>

@@ -8,6 +8,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { promisify } from 'node:util';
 import {
+  analyzeGoSecuritySource,
   analyzeRustSecuritySource,
   validateCppSandboxSource,
 } from './src/utils/systemsSandbox.ts';
@@ -254,6 +255,76 @@ async function startServer() {
     }
   });
 
+  app.post('/api/range/batch-exec', async (req, res) => {
+    try {
+      const body = req.body as Record<string, unknown>;
+      const sessionId = sanitizeSessionId(body.sessionId);
+      const hostId = typeof body.hostId === 'string' ? body.hostId.slice(0, 48) : 'corp-web-01';
+      const rawCmds = Array.isArray(body.commands) ? body.commands : [];
+      const commands = rawCmds
+        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+        .map((c) => c.trim().slice(0, 512))
+        .slice(0, 10);
+
+      if (commands.length === 0) {
+        res.status(400).json({ error: 'Provide at least one range command for batch execution.' });
+        return;
+      }
+
+      const session = getOrCreateSession(sessionId);
+      let curState = session.hostStates[hostId] || { cwd: '', capturedFlags: [] };
+      const batchStart = performance.now();
+      const steps: {
+        command: string;
+        stdout: string;
+        stderr: string;
+        durationMs: number;
+        cwd: string;
+      }[] = [];
+
+      let resolvedHostId = hostId;
+      for (const cmd of commands) {
+        const t0 = performance.now();
+        const result = await runNativeRange({
+          hostId,
+          cwd: curState.cwd,
+          command: cmd,
+          capturedFlags: curState.capturedFlags,
+        });
+        const dur = Number((performance.now() - t0).toFixed(2));
+        resolvedHostId = String(result.hostId || hostId);
+        const nextCwd = typeof result.cwd === 'string' ? result.cwd : curState.cwd;
+        const nextFlags = Array.isArray(result.capturedFlags)
+          ? result.capturedFlags.map((f) => String(f))
+          : curState.capturedFlags;
+
+        curState = { cwd: nextCwd, capturedFlags: nextFlags };
+        steps.push({
+          command: cmd,
+          stdout: typeof result.stdout === 'string' ? result.stdout : '',
+          stderr: typeof result.stderr === 'string' ? result.stderr : '',
+          durationMs: dur,
+          cwd: nextCwd,
+        });
+      }
+
+      session.hostStates[resolvedHostId] = curState;
+      const totalDurationMs = Number((performance.now() - batchStart).toFixed(2));
+
+      res.json({
+        hostId: resolvedHostId,
+        cwd: curState.cwd,
+        capturedFlags: curState.capturedFlags,
+        totalDurationMs,
+        steps,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Batch C++ range execution failed',
+      });
+    }
+  });
+
   app.post('/api/range/reset', (req, res) => {
     const body = req.body as Record<string, unknown>;
     const sessionId = sanitizeSessionId(body.sessionId);
@@ -375,6 +446,13 @@ async function startServer() {
     const body = req.body as Record<string, unknown>;
     const code = typeof body.code === 'string' ? body.code.slice(0, 12000) : '';
     const audit = analyzeRustSecuritySource(code);
+    res.json(audit);
+  });
+
+  app.post('/api/sandbox/analyze-go', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const code = typeof body.code === 'string' ? body.code.slice(0, 12000) : '';
+    const audit = analyzeGoSecuritySource(code);
     res.json(audit);
   });
 

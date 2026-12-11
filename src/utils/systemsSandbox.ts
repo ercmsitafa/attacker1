@@ -207,3 +207,157 @@ export function analyzeRustSecuritySource(source: string): RustAuditResult {
         : `${highCount} high-severity and ${medCount} medium-severity memory/panic findings detected.`,
   };
 }
+
+export interface GoAnalysisFinding {
+  severity: 'HIGH' | 'MEDIUM' | 'INFO';
+  rule: string;
+  message: string;
+  line: number;
+}
+
+export interface GoAuditResult {
+  compiledClean: boolean;
+  safetyScore: number;
+  findings: GoAnalysisFinding[];
+  simulatedOutput: string;
+  concurrencySummary: string;
+}
+
+export function analyzeGoSecuritySource(source: string): GoAuditResult {
+  const lines = source.split('\n');
+  const findings: GoAnalysisFinding[] = [];
+
+  if (!/\bpackage\s+main\b/.test(source) || !/\bfunc\s+main\s*\(/.test(source)) {
+    return {
+      compiledClean: false,
+      safetyScore: 0,
+      findings: [
+        {
+          severity: 'HIGH',
+          rule: 'GO-BUILD-01',
+          message: 'Go executable entrypoint requires `package main` and `func main()`.',
+          line: 1,
+        },
+      ],
+      simulatedOutput: 'go build: missing package main or func main() entrypoint.',
+      concurrencySummary: 'Audit halted: Go main package entrypoint missing.',
+    };
+  }
+
+  lines.forEach((rawLine, idx) => {
+    const lineNum = idx + 1;
+    const line = rawLine.trim();
+    if (!line || line.startsWith('//')) return;
+
+    if (/exec\.Command\s*\(\s*"(sh|bash|cmd|powershell)"/i.test(line)) {
+      findings.push({
+        severity: 'HIGH',
+        rule: 'GO-EXEC-01',
+        message: 'Shell interpreter invoked via exec.Command; pass explicit binary + argument slice without a shell.',
+        line: lineNum,
+      });
+    }
+    if (/InsecureSkipVerify\s*:\s*true/.test(line)) {
+      findings.push({
+        severity: 'HIGH',
+        rule: 'GO-TLS-02',
+        message: 'TLS InsecureSkipVerify: true disables X.509 certificate verification, exposing traffic to MitM.',
+        line: lineNum,
+      });
+    }
+    if (/(Query|Exec)\s*\(\s*(fmt\.Sprintf|["'`].*\+)/.test(line)) {
+      findings.push({
+        severity: 'HIGH',
+        rule: 'GO-SQL-03',
+        message: 'Dynamic SQL string concatenation / fmt.Sprintf in database call; bind parameters with $1 or ?.',
+        line: lineNum,
+      });
+    }
+    if (/^"unsafe"$|\bunsafe\.Pointer\b|\buintptr\s*\(/.test(line)) {
+      findings.push({
+        severity: 'HIGH',
+        rule: 'GO-UNSAFE-04',
+        message: 'unsafe.Pointer arithmetic bypasses Go garbage collector and memory bounds safety.',
+        line: lineNum,
+      });
+    }
+    if (/"math\/rand"/.test(line)) {
+      findings.push({
+        severity: 'MEDIUM',
+        rule: 'GO-RAND-05',
+        message: '`math/rand` is non-cryptographic; use `crypto/rand` for tokens, session keys, or nonces.',
+        line: lineNum,
+      });
+    }
+    if (/http\.ListenAndServe\s*\(/.test(line)) {
+      findings.push({
+        severity: 'MEDIUM',
+        rule: 'GO-HTTP-06',
+        message: 'http.ListenAndServe uses infinite timeouts (Slowloris risk); configure &http.Server{ReadHeaderTimeout: ...}.',
+        line: lineNum,
+      });
+    }
+  });
+
+  if (/"crypto\/rand"/.test(source)) {
+    findings.push({
+      severity: 'INFO',
+      rule: 'GO-SAFE-CRAND',
+      message: 'CSPRNG `crypto/rand` verified for cryptographic key/nonce generation.',
+      line: 1,
+    });
+  }
+  if (/MinVersion\s*:\s*tls\.VersionTLS13/.test(source)) {
+    findings.push({
+      severity: 'INFO',
+      rule: 'GO-SAFE-TLS13',
+      message: 'Strict TLS 1.3 minimum protocol version enforced.',
+      line: 1,
+    });
+  }
+  if (/ReadHeaderTimeout\s*:/.test(source)) {
+    findings.push({
+      severity: 'INFO',
+      rule: 'GO-SAFE-TIMEOUT',
+      message: 'Bounded HTTP ReadHeaderTimeout protects server workers from Slowloris socket exhaustion.',
+      line: 1,
+    });
+  }
+
+  const highCount = findings.filter((f) => f.severity === 'HIGH').length;
+  const medCount = findings.filter((f) => f.severity === 'MEDIUM').length;
+  const safetyScore = Math.max(0, 100 - highCount * 30 - medCount * 15);
+
+  const printOutputs: string[] = [];
+  const printRegex = /fmt\.(?:Println|Printf)\s*\(\s*"([^"]*)"(?:\s*,\s*([^)]*))?\s*\)/g;
+  let pm: RegExpExecArray | null;
+  while ((pm = printRegex.exec(source)) !== null) {
+    let text = pm[1].replace(/\\n/g, '');
+    if (pm[2]) {
+      const args = pm[2].split(',').map((a) => a.trim());
+      args.forEach((arg) => {
+        text = text.replace(/%[sdvxqTf]/, arg);
+      });
+    }
+    printOutputs.push(text);
+  }
+
+  if (highCount > 0) {
+    printOutputs.unshift('[AUDIT WARNING] High-severity Go security/TLS/injection antipattern detected.');
+  }
+
+  return {
+    compiledClean: highCount === 0,
+    safetyScore,
+    findings,
+    simulatedOutput:
+      printOutputs.length > 0
+        ? printOutputs.join('\n')
+        : 'Go static security audit complete. Add fmt.Println("...") statements to inspect output.',
+    concurrencySummary:
+      highCount === 0 && medCount === 0
+        ? 'Hardened TLS 1.3, bounded HTTP server timeouts, CSPRNG randomness, and zero unsafe/injection sinks.'
+        : `${highCount} high-severity and ${medCount} medium-severity Go security findings detected.`,
+  };
+}
+

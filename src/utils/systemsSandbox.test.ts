@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  analyzeGoSecuritySource,
   analyzeRustSecuritySource,
   validateCppSandboxSource,
 } from './systemsSandbox';
@@ -60,3 +61,48 @@ test('analyzeRustSecuritySource catches unsafe blocks and validates bounds-check
   assert.equal(safeRes.safetyScore, 100);
   assert.ok(safeRes.simulatedOutput.includes('Safe length:'));
 });
+
+test('analyzeGoSecuritySource detects shell injection / InsecureSkipVerify and verifies hardened TLS 1.3 code', () => {
+  const vulnGo = `
+    package main
+    import (
+      "fmt"
+      "net/http"
+      "os/exec"
+    )
+    func main() {
+      _ = tls.Config{InsecureSkipVerify: true}
+      _ = exec.Command("sh", "-c", "id")
+      http.ListenAndServe(":8080", nil)
+      fmt.Println("Started insecure service")
+    }
+  `;
+  const vulnRes = analyzeGoSecuritySource(vulnGo);
+  assert.equal(vulnRes.compiledClean, false);
+  assert.ok(vulnRes.findings.some((f) => f.rule === 'GO-EXEC-01'));
+  assert.ok(vulnRes.findings.some((f) => f.rule === 'GO-TLS-02'));
+  assert.ok(vulnRes.findings.some((f) => f.rule === 'GO-HTTP-06'));
+
+  const safeGo = `
+    package main
+    import (
+      "crypto/rand"
+      "crypto/tls"
+      "fmt"
+      "net/http"
+      "time"
+    )
+    func main() {
+      cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+      srv := &http.Server{Addr: ":8443", TLSConfig: cfg, ReadHeaderTimeout: 5 * time.Second}
+      fmt.Println("Hardened Go TLS 1.3 gateway ready")
+      _ = srv
+      _ = rand.Reader
+    }
+  `;
+  const safeRes = analyzeGoSecuritySource(safeGo);
+  assert.equal(safeRes.compiledClean, true);
+  assert.equal(safeRes.safetyScore, 100);
+  assert.ok(safeRes.simulatedOutput.includes('Hardened Go TLS 1.3'));
+});
+

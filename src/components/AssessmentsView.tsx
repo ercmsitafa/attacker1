@@ -26,6 +26,7 @@ import {
   buildEarnedCertificates,
   buildEarnedPathDiplomas,
   exportCertificateToPdf,
+  exportDiplomaToPdf,
   generateQrDataUrl,
   renderCertificatePngWithQr,
   verifyCredentialId,
@@ -1033,18 +1034,28 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 {earnedDiplomas.map((d) => (
                   <div
                     key={d.path.id}
-                    className="bg-[#09090B] text-white rounded-xl p-5 flex items-center justify-between gap-4"
+                    className="bg-[#09090B] text-white rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
-                    <div>
+                    <div className="space-y-1">
                       <p className="text-xs font-mono text-[#DC2626] font-semibold">
                         TRACK DIPLOMA · {d.path.role}
                       </p>
                       <p className="font-display text-lg font-bold">{d.path.title}</p>
-                      <p className="text-xs text-zinc-300 mt-1 font-mono">
+                      <p className="text-xs text-zinc-300 font-mono">
                         Avg: {d.avgScore}% · ID: {d.credentialId} · {d.signature}
                       </p>
                     </div>
-                    <Award className="w-8 h-8 text-[#DC2626] shrink-0" />
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void exportDiplomaToPdf(d, customRecipient)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Download Diploma PDF</span>
+                      </button>
+                      <Award className="w-7 h-7 text-[#DC2626] shrink-0" />
+                    </div>
                   </div>
                 ))}
               </div>

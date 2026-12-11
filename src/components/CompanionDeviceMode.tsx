@@ -182,6 +182,8 @@ export const CompanionDeviceMode: React.FC<CompanionDeviceModeProps> = ({
           await crypto.subtle.digest('SHA-256', buf);
           const dur = (performance.now() - cStart).toFixed(2);
           resultText = `Hardware WebCrypto SHA-256 over 64 KiB CSPRNG completed in ${dur} ms`;
+        } else if (cmd.action === 'port-summary') {
+          resultText = `Authorized Telemetry Summary -> Cores: ${summary.logicalCores} | GPU: ${summary.gpuRenderer} | WebRTC IPs: ${localIps.length ? localIps.join(', ') : 'masked'} | Link: ${summary.network}`;
         } else {
           resultText = `Hardware summary reported (${summary.logicalCores} cores)`;
         }
